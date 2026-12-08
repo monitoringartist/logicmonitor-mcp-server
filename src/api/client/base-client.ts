@@ -7,9 +7,6 @@
  * Documentation: https://www.logicmonitor.com/swagger-ui-master/api-v3/dist/
  */
 
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
 import { rateLimiter } from '../../utils/core/rate-limiter.js';
 import { formatLogicMonitorFilter } from '../../utils/helpers/filters.js';
 import { LogicMonitorApiError } from '../../utils/core/lm-error.js';

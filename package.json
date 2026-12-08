@@ -40,7 +40,7 @@
         "generate:field-schemas": "node scripts/generate-field-schemas.mjs",
         "generate:fixtures": "node scripts/generate-fixtures.mjs",
         "scaffold:tool": "node scripts/scaffold-tool.mjs",
-        "swagger:update": "node scripts/update-swagger.mjs",
+        "swagger:update": "node scripts/update-swagger.mjs > spec/lm-swagger-v3.json",
         "prepare": "npm run build",
         "prepublishOnly": "npm run build && npm test",
         "version": "npm run build && git add -A",
@@ -104,7 +104,6 @@
         "test-exclude": {
             "minimatch": "^11.0.5"
         },
-        "inflight": "npm:@aashutoshrathi/safe-inflight@^1.0.2",
-        "brace-expansion@<2.0.3": "^2.0.3"
+        "inflight": "npm:@aashutoshrathi/safe-inflight@^1.0.2"
     }
 }

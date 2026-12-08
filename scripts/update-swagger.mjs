@@ -1,22 +1,15 @@
 #!/usr/bin/env node
 /**
- * Download and pin the LogicMonitor REST API v3 Swagger specification into spec/lm-swagger-v3.json.
+ * Download the LogicMonitor REST API v3 Swagger specification and print the
+ * formatted JSON to stdout so it can be redirected into spec/lm-swagger-v3.json.
  *
  * Usage:
  *   npm run swagger:update
- *   node scripts/update-swagger.mjs [outputPath]
+ *   node scripts/update-swagger.mjs > spec/lm-swagger-v3.json
  */
-
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 const SWAGGER_URL =
   'https://www.logicmonitor.com/swagger-ui-master/api-v3/dist/swagger.json';
-
-const here = dirname(fileURLToPath(import.meta.url));
-const defaultTarget = join(here, '..', 'spec', 'lm-swagger-v3.json');
-const target = process.argv[2] || defaultTarget;
 
 async function main() {
   console.error(`Downloading LogicMonitor Swagger v3 spec from ${SWAGGER_URL} ...`);
@@ -34,13 +27,15 @@ async function main() {
   const text = await res.text();
   const parsed = JSON.parse(text);
 
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, `${JSON.stringify(parsed, null, 2)}\n`, 'utf8');
+  if (!parsed || typeof parsed !== 'object' || typeof parsed.paths !== 'object') {
+    throw new Error('Downloaded payload does not look like a valid Swagger/OpenAPI specification.');
+  }
 
   const pathCount = Object.keys(parsed.paths || {}).length;
-  const defCount = Object.keys(parsed.definitions || {}).length;
+  const defCount = Object.keys(parsed.definitions || parsed.components?.schemas || {}).length;
+  process.stdout.write(`${JSON.stringify(parsed, null, 2)}\n`);
   console.error(
-    `Saved ${target} (swagger=${parsed.swagger}, version=${parsed.info?.version}, paths=${pathCount}, definitions=${defCount})`,
+    `Downloaded Swagger spec (swagger=${parsed.swagger}, version=${parsed.info?.version}, paths=${pathCount}, definitions=${defCount})`,
   );
 }
 

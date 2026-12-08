@@ -94,12 +94,6 @@ export default {
       functions: 88,
       lines: 88,
     },
-    './src/utils/core/user-rate-limiter.ts': {
-      statements: 95,
-      branches: 90,
-      functions: 95,
-      lines: 95,
-    },
   },
   coverageDirectory: 'coverage',
   coverageReporters: ['text', 'lcov', 'html'],

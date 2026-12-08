@@ -2,7 +2,7 @@
  * Tests for rate limiter utilities
  */
 
-import { describe, it, expect, beforeEach } from '@jest/globals';
+import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import { rateLimiter } from './rate-limiter.js';
 
 describe('Rate Limiter', () => {
@@ -246,6 +246,102 @@ describe('Rate Limiter', () => {
     it('should handle non-Error objects', () => {
       expect(rateLimiter.isRateLimitError('some string')).toBe(false);
       expect(rateLimiter.isRateLimitError(null)).toBe(false);
+    });
+  });
+
+  describe('clear', () => {
+    it('should clear all stored rate limit info', () => {
+      expect(rateLimiter.getRateLimitInfo('test')).toBeDefined();
+      rateLimiter.clear();
+      expect(rateLimiter.getRateLimitInfo('test')).toBeUndefined();
+    });
+  });
+
+  describe('executeWithRetry', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('should return result immediately on success', async () => {
+      const result = await rateLimiter.executeWithRetry(async () => 'ok', 'exec-ok');
+      expect(result).toBe('ok');
+    });
+
+    it('should retry on rate limit errors and succeed', async () => {
+      const sleepSpy = jest.spyOn(rateLimiter, 'sleep').mockResolvedValue(undefined);
+      let attempts = 0;
+
+      const result = await rateLimiter.executeWithRetry(
+        async () => {
+          attempts++;
+          if (attempts < 3) {
+            throw new Error('HTTP 429: Rate limit exceeded');
+          }
+          return 'recovered';
+        },
+        'exec-retry',
+        { maxRetries: 3, initialDelay: 10 },
+      );
+
+      expect(result).toBe('recovered');
+      expect(attempts).toBe(3);
+      expect(sleepSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('should rethrow non-rate-limit errors immediately without retrying', async () => {
+      const sleepSpy = jest.spyOn(rateLimiter, 'sleep').mockResolvedValue(undefined);
+      let attempts = 0;
+
+      await expect(
+        rateLimiter.executeWithRetry(
+          async () => {
+            attempts++;
+            throw new Error('HTTP 404 Not Found');
+          },
+          'exec-non-rl',
+          { maxRetries: 3 },
+        ),
+      ).rejects.toThrow('HTTP 404 Not Found');
+
+      expect(attempts).toBe(1);
+      expect(sleepSpy).not.toHaveBeenCalled();
+    });
+
+    it('should throw after exhausting maxRetries on rate limit errors', async () => {
+      const sleepSpy = jest.spyOn(rateLimiter, 'sleep').mockResolvedValue(undefined);
+      let attempts = 0;
+
+      await expect(
+        rateLimiter.executeWithRetry(
+          async () => {
+            attempts++;
+            throw new Error('429 Too Many Requests');
+          },
+          'exec-exhaust',
+          { maxRetries: 2, initialDelay: 10 },
+        ),
+      ).rejects.toThrow('429 Too Many Requests');
+
+      expect(attempts).toBe(2);
+      expect(sleepSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('should preemptively wait when shouldBackoff is true', async () => {
+      const sleepSpy = jest.spyOn(rateLimiter, 'sleep').mockResolvedValue(undefined);
+      rateLimiter.updateRateLimitInfo('exec-backoff', {
+        remaining: 1,
+        limit: 100,
+        resetTime: Date.now() + 5000,
+        window: 60,
+      });
+
+      const result = await rateLimiter.executeWithRetry(
+        async () => 'after-backoff',
+        'exec-backoff',
+      );
+
+      expect(result).toBe('after-backoff');
+      expect(sleepSpy).toHaveBeenCalledTimes(1);
     });
   });
 });
