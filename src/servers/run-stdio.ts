@@ -18,6 +18,7 @@ export function runStdio(appConfig: ServerConfig, version: string): void {
   const LM_COMPANY = appConfig.lmCompany;
   const LM_BEARER_TOKEN = appConfig.lmBearerToken;
   const ONLY_READONLY_TOOLS = appConfig.readOnly;
+  const ENABLE_EXPERIMENTAL_TOOLS = appConfig.enableExperimentalTools;
 
   // STDIO mode: Simple local transport (no authentication needed)
   console.error('🚀 Starting LogicMonitor MCP Server in STDIO mode...');
@@ -30,11 +31,15 @@ export function runStdio(appConfig: ServerConfig, version: string): void {
     lmClient = new LogicMonitorClient({
       company: LM_COMPANY,
       bearerToken: LM_BEARER_TOKEN,
+      username: appConfig.lmUsername,
+      password: appConfig.lmPassword,
+      jsessionId: appConfig.lmJsessionId,
     });
     lmHandlers = new LogicMonitorHandlers(lmClient, {
       collapseToolsLevel1: appConfig.collapseToolsLevel1,
       collapseToolsLevel2: appConfig.collapseToolsLevel2,
       readOnly: ONLY_READONLY_TOOLS,
+      enableExperimentalTools: ENABLE_EXPERIMENTAL_TOOLS,
     });
     console.error('✅ LogicMonitor credentials configured');
   } else {
@@ -43,8 +48,20 @@ export function runStdio(appConfig: ServerConfig, version: string): void {
     console.error('⚠️  Please set environment variables to use the tools');
   }
 
+  if (ENABLE_EXPERIMENTAL_TOOLS) {
+    console.error('🧪 Experimental MCP tools enabled (unofficial LogicMonitor APIs; may change or stop working at any time)');
+    const hasPortalAuth = Boolean(appConfig.lmJsessionId || (appConfig.lmUsername && appConfig.lmPassword));
+    if (!hasPortalAuth) {
+      console.error('⚠️  Note: Experimental log tools (search_logs, translate_log_query) require LM_JSESSIONID or local LM_USERNAME + LM_PASSWORD');
+    } else if (lmClient && appConfig.lmJsessionId && appConfig.lmJsessionIdKeepaliveMinutes > 0) {
+      if (lmClient.startJsessionIdKeepalive(appConfig.lmJsessionIdKeepaliveMinutes)) {
+        console.error(`🔄 JSESSIONID idle keepalive enabled (pings after ${appConfig.lmJsessionIdKeepaliveMinutes} min of inactivity)`);
+      }
+    }
+  }
+
   // Get filtered tools
-  let TOOLS = getLogicMonitorTools(ONLY_READONLY_TOOLS);
+  let TOOLS = getLogicMonitorTools(ONLY_READONLY_TOOLS, ENABLE_EXPERIMENTAL_TOOLS);
 
   // Filter by enabled tools if specified
   if (appConfig.enabledTools && appConfig.enabledTools.length > 0) {
@@ -56,7 +73,7 @@ export function runStdio(appConfig: ServerConfig, version: string): void {
       console.error('⚠️  No tools match the enabled tools list! Check your MCP_ENABLED_TOOLS configuration.');
     }
 
-    const knownToolNames = getLogicMonitorTools(ONLY_READONLY_TOOLS).map(t => t.name);
+    const knownToolNames = getLogicMonitorTools(ONLY_READONLY_TOOLS, ENABLE_EXPERIMENTAL_TOOLS).map(t => t.name);
     const unknownTools = appConfig.enabledTools.filter(name => !knownToolNames.includes(name));
     if (unknownTools.length > 0) {
       console.error('⚠️  Unknown tools in enabled tools list:', unknownTools.join(', '));
@@ -100,12 +117,14 @@ export function runStdio(appConfig: ServerConfig, version: string): void {
   // Handle graceful shutdown
   process.on('SIGINT', async () => {
     console.error('\n🛑 Received SIGINT, shutting down gracefully...');
+    lmClient?.stopJsessionIdKeepalive();
     await cleanup();
     process.exit(0);
   });
 
   process.on('SIGTERM', async () => {
     console.error('\n🛑 Received SIGTERM, shutting down gracefully...');
+    lmClient?.stopJsessionIdKeepalive();
     await cleanup();
     process.exit(0);
   });

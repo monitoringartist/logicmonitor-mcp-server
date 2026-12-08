@@ -6,5 +6,11 @@
  */
 
 export { LogicMonitorClient } from './client/index.js';
-export { escapeFilterValue } from './client/base-client.js';
-export type { LogicMonitorConfig, LMResponse, LMListResponse } from './client/base-client.js';
+export { escapeFilterValue, DEFAULT_JSESSIONID_KEEPALIVE_MINUTES } from './client/base-client.js';
+export type { LogicMonitorConfig, LMResponse, LMListResponse, JsessionIdKeepaliveResult } from './client/base-client.js';
+export type {
+  LogSearchParams,
+  LogSearchQueryType,
+  TranslateLogQueryParams,
+  TranslateLogQueryResponse,
+} from './client/experimental.js';

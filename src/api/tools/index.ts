@@ -37,6 +37,7 @@ import { integrationsTools } from './integrations.js';
 import { miscTools } from './misc.js';
 import { netscansTools } from './netscans.js';
 import { costOptimizationTools } from './cost-optimization.js';
+import { experimentalTools } from './experimental.js';
 import { applyToolParamAliases } from '../param-aliases.js';
 
 const ALL_LOGICMONITOR_TOOLS: Tool[] = [
@@ -74,19 +75,43 @@ const ALL_LOGICMONITOR_TOOLS: Tool[] = [
 // Make tools forgiving of common LM-native parameter-name variants
 // (e.g. deviceGroupId -> groupId, hdsId -> deviceDataSourceId).
 applyToolParamAliases(ALL_LOGICMONITOR_TOOLS);
+applyToolParamAliases(experimentalTools);
+
+const EXPERIMENTAL_TOOL_NAME_SET: ReadonlySet<string> = new Set(
+  experimentalTools.map(tool => tool.name),
+);
+
+/** Names of all experimental tools (disabled unless explicitly opted in). */
+export function getExperimentalToolNames(): string[] {
+  return [...EXPERIMENTAL_TOOL_NAME_SET].sort();
+}
+
+/** Whether a tool is marked as experimental (uses unofficial/internal LM APIs). */
+export function isExperimentalTool(name: string): boolean {
+  return EXPERIMENTAL_TOOL_NAME_SET.has(name);
+}
 
 /**
- * Get LogicMonitor tools, optionally filtered by read-only status
+ * Get LogicMonitor tools, optionally filtered by read-only status and
+ * experimental opt-in.
  * @param onlyReadOnly - If true, only return tools with readOnlyHint: true
+ * @param includeExperimental - If true, also include experimental tools (default: false)
  * @returns Array of Tool definitions sorted alphabetically by name
  */
-export function getLogicMonitorTools(onlyReadOnly: boolean = false): Tool[] {
+export function getLogicMonitorTools(
+  onlyReadOnly: boolean = false,
+  includeExperimental: boolean = false,
+): Tool[] {
+  const pool = includeExperimental
+    ? [...ALL_LOGICMONITOR_TOOLS, ...experimentalTools]
+    : ALL_LOGICMONITOR_TOOLS;
+
   const tools = onlyReadOnly
-    ? ALL_LOGICMONITOR_TOOLS.filter(tool => {
+    ? pool.filter(tool => {
       const readOnlyHint = tool.annotations?.readOnlyHint;
       return readOnlyHint === true;
     })
-    : ALL_LOGICMONITOR_TOOLS;
+    : pool;
 
   // Sort tools alphabetically by name
   return [...tools].sort((a, b) => a.name.localeCompare(b.name));

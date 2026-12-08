@@ -35,6 +35,7 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
   const LM_COMPANY = appConfig.lmCompany;
   const LM_BEARER_TOKEN = appConfig.lmBearerToken;
   const ONLY_READONLY_TOOLS = appConfig.readOnly;
+  const ENABLE_EXPERIMENTAL_TOOLS = appConfig.enableExperimentalTools;
 
   const oauthConfig = appConfig.oauth;
   const hasAuthentication = !!(oauthConfig || appConfig.mcpBearerToken);
@@ -78,6 +79,7 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
     log_level: LOG_LEVEL,
     log_format: LOG_FORMAT,
     read_only: ONLY_READONLY_TOOLS,
+    experimental_tools: ENABLE_EXPERIMENTAL_TOOLS,
   });
 
   if (oauthConfig) {
@@ -352,20 +354,38 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
     lmClient = new LogicMonitorClient({
       company: LM_COMPANY,
       bearerToken: LM_BEARER_TOKEN,
+      username: appConfig.lmUsername,
+      password: appConfig.lmPassword,
+      jsessionId: appConfig.lmJsessionId,
       logger: log,
     });
     lmHandlers = new LogicMonitorHandlers(lmClient, {
       collapseToolsLevel1: appConfig.collapseToolsLevel1,
       collapseToolsLevel2: appConfig.collapseToolsLevel2,
       readOnly: ONLY_READONLY_TOOLS,
+      enableExperimentalTools: ENABLE_EXPERIMENTAL_TOOLS,
     });
     log('info', 'LogicMonitor credentials configured for company: ' + LM_COMPANY);
   } else {
     log('warn', 'LM_COMPANY and LM_BEARER_TOKEN not set');
   }
 
+  if (ENABLE_EXPERIMENTAL_TOOLS) {
+    log('warn', 'Experimental MCP tools enabled (unofficial LogicMonitor APIs; may change or stop working at any time)');
+    const hasPortalAuth = Boolean(appConfig.lmJsessionId || (appConfig.lmUsername && appConfig.lmPassword));
+    if (!hasPortalAuth) {
+      log('warn', 'Experimental log tools (search_logs, translate_log_query) require LM_JSESSIONID or local LM_USERNAME + LM_PASSWORD');
+    } else if (lmClient && appConfig.lmJsessionId && appConfig.lmJsessionIdKeepaliveMinutes > 0) {
+      if (lmClient.startJsessionIdKeepalive(appConfig.lmJsessionIdKeepaliveMinutes)) {
+        log('info', 'JSESSIONID idle keepalive enabled', {
+          interval_minutes: appConfig.lmJsessionIdKeepaliveMinutes,
+        });
+      }
+    }
+  }
+
   // Prepare tools
-  let TOOLS: Tool[] = getLogicMonitorTools(ONLY_READONLY_TOOLS);
+  let TOOLS: Tool[] = getLogicMonitorTools(ONLY_READONLY_TOOLS, ENABLE_EXPERIMENTAL_TOOLS);
 
   if (appConfig.enabledTools && appConfig.enabledTools.length > 0) {
     const originalCount = TOOLS.length;
@@ -377,7 +397,7 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
     if (TOOLS.length === 0) {
       log('warn', 'No tools match the enabled tools list!');
     }
-    const knownToolNames = getLogicMonitorTools(ONLY_READONLY_TOOLS).map(t => t.name);
+    const knownToolNames = getLogicMonitorTools(ONLY_READONLY_TOOLS, ENABLE_EXPERIMENTAL_TOOLS).map(t => t.name);
     const unknownTools = appConfig.enabledTools.filter(name => !knownToolNames.includes(name));
     if (unknownTools.length > 0) {
       log('warn', 'Unknown tools in enabled tools list', { unknown_tools: unknownTools });
@@ -552,13 +572,15 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
 
   const useTLS = !!(appConfig.tlsCertFile && appConfig.tlsKeyFile);
 
+  let httpServer: { close: (cb?: () => void) => void; on: (event: string, cb: () => void) => void } | undefined;
+
   if (useTLS) {
     try {
       const tlsOptions = {
         cert: fs.readFileSync(appConfig.tlsCertFile!),
         key: fs.readFileSync(appConfig.tlsKeyFile!),
       };
-      https.createServer(tlsOptions, app).listen(PORT, () => {
+      httpServer = https.createServer(tlsOptions, app).listen(PORT, () => {
         log('info', `LogicMonitor MCP Server v${SERVER_VERSION} running on https://${HOST}:${PORT}`);
         if (oauthConfig) log('info', `OAuth Provider: ${oauthConfig.provider}`);
         if (MCP_BEARER_TOKEN) log('info', 'Auth: Static Bearer Token');
@@ -566,6 +588,7 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
         log('info', 'TLS: enabled');
       });
     } catch (error) {
+      lmClient?.stopJsessionIdKeepalive();
       log('error', 'Failed to start HTTPS server', {
         cert: appConfig.tlsCertFile,
         key: appConfig.tlsKeyFile,
@@ -574,7 +597,7 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
       process.exit(1);
     }
   } else {
-    app.listen(PORT, () => {
+    httpServer = app.listen(PORT, () => {
       log('info', `LogicMonitor MCP Server v${SERVER_VERSION} running on http://${HOST}:${PORT}`);
       if (oauthConfig) log('info', `OAuth Provider: ${oauthConfig.provider}`);
       if (MCP_BEARER_TOKEN) log('info', 'Auth: Static Bearer Token');
@@ -583,4 +606,21 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
       log('info', `Tools: ${TOOLS.length}${ONLY_READONLY_TOOLS ? ' (read-only)' : ''}`);
     });
   }
+
+  httpServer?.on('close', () => {
+    lmClient?.stopJsessionIdKeepalive();
+  });
+
+  const gracefulShutdown = (signal: string) => {
+    log('info', `Received ${signal}, shutting down gracefully`);
+    lmClient?.stopJsessionIdKeepalive();
+    if (httpServer) {
+      httpServer.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 5000).unref();
+    } else {
+      process.exit(0);
+    }
+  };
+  process.once('SIGINT', () => gracefulShutdown('SIGINT'));
+  process.once('SIGTERM', () => gracefulShutdown('SIGTERM'));
 }

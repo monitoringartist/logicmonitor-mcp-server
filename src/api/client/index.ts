@@ -36,9 +36,16 @@ import { IntegrationsClient } from './integrations.js';
 import { MiscClient } from './misc.js';
 import { NetscansClient } from './netscans.js';
 import { CostOptimizationClient } from './cost-optimization.js';
+import { ExperimentalClient } from './experimental.js';
 
-export { escapeFilterValue } from './base-client.js';
-export type { LogicMonitorConfig, LMResponse, LMListResponse } from './base-client.js';
+export { escapeFilterValue, DEFAULT_JSESSIONID_KEEPALIVE_MINUTES } from './base-client.js';
+export type { LogicMonitorConfig, LMResponse, LMListResponse, JsessionIdKeepaliveResult } from './base-client.js';
+export type {
+  LogSearchParams,
+  LogSearchQueryType,
+  TranslateLogQueryParams,
+  TranslateLogQueryResponse,
+} from './experimental.js';
 
 export class LogicMonitorClient extends BaseClient {
   constructor(config: LogicMonitorConfig) {
@@ -47,7 +54,7 @@ export class LogicMonitorClient extends BaseClient {
 }
 
 // Merge the domain method signatures into the public type.
-export interface LogicMonitorClient extends DevicesClient, DeviceGroupsClient, AlertsClient, CollectorsClient, DatasourcesClient, InstancesClient, SdtClient, DashboardsClient, ReportsClient, WebsitesClient, UsersClient, ConfigsourcesClient, AuditClient, AccessGroupsClient, EventsourcesClient, EscalationClient, PropertyRulesClient, LogsourcesClient, OpsnotesClient, ServicesClient, JobMonitorsClient, DiagnosticsClient, LogicmodulesClient, TopologyClient, CloudClient, IntegrationsClient, MiscClient, NetscansClient, CostOptimizationClient {}
+export interface LogicMonitorClient extends DevicesClient, DeviceGroupsClient, AlertsClient, CollectorsClient, DatasourcesClient, InstancesClient, SdtClient, DashboardsClient, ReportsClient, WebsitesClient, UsersClient, ConfigsourcesClient, AuditClient, AccessGroupsClient, EventsourcesClient, EscalationClient, PropertyRulesClient, LogsourcesClient, OpsnotesClient, ServicesClient, JobMonitorsClient, DiagnosticsClient, LogicmodulesClient, TopologyClient, CloudClient, IntegrationsClient, MiscClient, NetscansClient, CostOptimizationClient, ExperimentalClient {}
 
 /**
  * Copy own prototype methods from each domain class onto the target.
@@ -94,4 +101,5 @@ applyMixins(LogicMonitorClient, [
   MiscClient,
   NetscansClient,
   CostOptimizationClient,
+  ExperimentalClient,
 ]);

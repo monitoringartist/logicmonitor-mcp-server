@@ -61,6 +61,8 @@ describe('BaseClient.request', () => {
     expect(headers.Authorization).toBe('Bearer secret-token');
     expect(headers.Accept).toBe('application/json');
     expect(headers['X-Version']).toBe('3');
+    expect(headers['User-Agent']).toBeUndefined();
+    expect(headers['Origin']).toBeUndefined();
   });
 
   it('omits the Content-Type header when there is no body', async () => {

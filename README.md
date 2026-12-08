@@ -22,6 +22,7 @@ Model Context Protocol (MCP) server for LogicMonitor - enables AI assistants to 
 ## Features
 
 - **374 MCP Tools** for comprehensive LogicMonitor operations (195 read-only, 179 write) — **100% LogicMonitor API v3 (v246) coverage** (`PUT` endpoints are intentionally omitted where `PATCH` is available to minimize the number of MCP tools)
+- **Optional Experimental Tools** (disabled by default): Opt-in unofficial API v4 log tools (`search_logs` and `translate_log_query`) with dedicated portal session auth and automatic idle keepalive
 - **Unified Server**: Single server implementation supporting all transport modes (STDIO, SSE, HTTP)
 - **Multiple Transport Modes**: STDIO for local use, SSE/HTTP for remote access
 - **Flexible Authentication**: No auth (dev), bearer token, or OAuth/OIDC
@@ -247,6 +248,7 @@ npm start -- --lm-company mycompany --lm-bearer-token "your-token"
 |------|---------------------|---------|-------------|
 | `--enabled-tools <list>` | `MCP_ENABLED_TOOLS` | all | Comma-separated list of enabled tools |
 | `--read-only` | `MCP_READ_ONLY` | `true` | Enable only read-only tools (safer). Set `MCP_READ_ONLY=false` to enable write operations |
+| `--enable-experimental-tools` | `MCP_ENABLE_EXPERIMENTAL_TOOLS` | `false` | Enable experimental MCP tools (e.g. `search_logs`, `translate_log_query`). Experimental tools rely on unofficial/internal LogicMonitor APIs that are **not officially supported by LogicMonitor** and may change or stop working at any time |
 | `--collapse-tools-level-1` | `MCP_COLLAPSE_TOOLS_LEVEL_1` | `false` | Collapse per-verb CRUD tools (`list_`/`get_`/`create_`/`update_`/`delete_`/`import_`) into single `manage_<resource>` tools that take an `operation` parameter. Reduces the advertised tool count so large tool sets are easier for AI agents. Honors read-only mode (write operations are rejected at call time) |
 | `--collapse-tools-level-2` | `MCP_COLLAPSE_TOOLS_LEVEL_2` | `false` | Additionally fold leaf tools (sub-collection reads, data/graph/history endpoints, and actions such as `acknowledge_*`) into the matching parent `manage_<resource>` tool as extra `<verb>_<remainder>` operations, reducing the tool count further. Requires `--collapse-tools-level-1` |
 
@@ -267,6 +269,27 @@ Collapsing reduces the number of advertised tools, which makes large tool sets e
 |------|---------------------|-------------|
 | `--lm-company <name>` | `LM_COMPANY` | Your LogicMonitor company/account name (subdomain). Example: if your portal is `mycompany.logicmonitor.com`, use `mycompany` |
 | `--lm-bearer-token <token>` | `LM_BEARER_TOKEN` | LogicMonitor API Bearer Token. Generate at: Settings > Users & Roles > API Tokens |
+
+### Experimental Log Tools Authentication (Optional — Required Only for Experimental Log Search & Translation)
+
+> [!WARNING]
+> **Experimental Feature Disclaimer:** Experimental MCP tools use unofficial/internal LogicMonitor APIs (such as REST API v4, `X-Version: 4`) that are **not officially supported by LogicMonitor**. They may change at any time or stop working in future LogicMonitor releases. Experimental tools are disabled by default and must be explicitly opted into with `--enable-experimental-tools` or `MCP_ENABLE_EXPERIMENTAL_TOOLS=true`.
+
+LogicMonitor's internal API v4 rejects `Authorization: Bearer` tokens (`LM_BEARER_TOKEN`) and requires a Tomcat portal session (`JSESSIONID` + dynamically fetched `X-CSRF-Token`). The options below are **required only for the experimental log tools (`search_logs`, `translate_log_query`)** — configure **either** `LM_JSESSIONID` **or** local `LM_USERNAME` + `LM_PASSWORD`:
+
+| Flag | Environment Variable | Description |
+|------|---------------------|-------------|
+| `--lm-jsessionid <id>` | `LM_JSESSIONID` | Authenticated LogicMonitor portal `JSESSIONID` cookie value (scoped to `/santaba`). **Required only for experimental log tools** — use this for SSO/SAML or 2FA/MFA accounts, or to reuse an active browser session |
+| `--lm-jsessionid-keepalive-minutes <minutes>` | `LM_JSESSIONID_KEEPALIVE_MINUTES` | Idle keepalive interval in minutes for `LM_JSESSIONID` (default: `15`; set `0` to disable). Only active when experimental tools and `LM_JSESSIONID` are configured. If `JSESSIONID` was not used within this window, the server sends a lightweight authenticated ping (`GET /santaba/rest/functions/dummy` + `GET /santaba/rest/device/devices?size=1`, without `Authorization`) to reset Tomcat's inactivity timeout; skipped automatically when `search_logs` or `translate_log_query` was used recently |
+| `--lm-username <username>` | `LM_USERNAME` | Local LogicMonitor portal username (non-SSO, non-2FA accounts only). **Required only for experimental log tools** when `LM_JSESSIONID` is not set (must be paired with `LM_PASSWORD`) |
+| `--lm-password <password>` | `LM_PASSWORD` | Local LogicMonitor portal password (non-SSO, non-2FA accounts only). **Required only for experimental log tools** when `LM_JSESSIONID` is not set (must be paired with `LM_USERNAME`) |
+
+If both `LM_JSESSIONID` and `LM_USERNAME`/`LM_PASSWORD` are configured, `LM_JSESSIONID` is used first and local sign-in acts as an automatic fallback if the session expires. For `LM_JSESSIONID` sessions, idle keepalive runs automatically every 15 minutes (configurable via `LM_JSESSIONID_KEEPALIVE_MINUTES`, or `0` to disable) and stops automatically if the portal session expires due to a platform upgrade or absolute session cap. For local sign-in sessions, the server automatically re-authenticates on HTTP 401.
+
+**References:**
+- [LogicMonitor REST API v4 Authentication & Log Query Guide](https://gist.github.com/jangaraj/97ba05fce246071cf0e1da4576f325ba)
+- [LogicMonitor API v4 English Natural-Language Log Query (`Log Copilot`)](https://gist.github.com/jangaraj/7c8ffd7026552e1ab0e1f822931aaf9a)
+- [LogicMonitor Query Language (LQL) Overview](https://www.logicmonitor.com/support/query-language-overview)
 
 ### MCP Server Authentication (Optional - for SSE/HTTP transports only)
 
@@ -444,6 +467,25 @@ npm start
 ```bash
 # Enable specific tools only
 npm start -- --enabled-tools "list_resources,get_resource,list_alerts,get_alert"
+```
+
+### Experimental Log Tools (`search_logs` & `translate_log_query`)
+
+```bash
+# Option A: Using an active browser JSESSIONID (SSO/2FA or local users; idle keepalive runs every 15 min)
+export LM_COMPANY=mycompany
+export LM_BEARER_TOKEN=your-bearer-token
+export MCP_ENABLE_EXPERIMENTAL_TOOLS=true
+export LM_JSESSIONID=your-portal-jsessionid
+npm start
+
+# Option B: Using a dedicated local (non-SSO, non-2FA) LogicMonitor user
+export LM_COMPANY=mycompany
+export LM_BEARER_TOKEN=your-bearer-token
+export MCP_ENABLE_EXPERIMENTAL_TOOLS=true
+export LM_USERNAME=your-local-readonly-user
+export LM_PASSWORD=your-local-password
+npm start
 ```
 
 ### JSON Logging for Production
@@ -917,7 +959,10 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 
 - **195 read-only tools** - Safe for production monitoring
 - **179 write tools** - Require caution (disabled by default with `--read-only`)
-- **374 total tools** (**100% LogicMonitor API v3 (v246) coverage**; `PUT` endpoints are intentionally omitted where `PATCH` is available to minimize the number of MCP tools)
+- **374 total official tools** (**100% LogicMonitor API v3 (v246) coverage**; `PUT` endpoints are intentionally omitted where `PATCH` is available to minimize the number of MCP tools)
+- **Experimental tools** (disabled by default; enable via `--enable-experimental-tools` / `MCP_ENABLE_EXPERIMENTAL_TOOLS=true`):
+  - `search_logs` *(read-only, unofficial API v4)* - Search LogicMonitor logs using LogicMonitor Query Language (LQL) (`raw`, `aggregate`, and `graph` queries, sync/async polling, cursor pagination). Requires `LM_JSESSIONID` or local `LM_USERNAME` + `LM_PASSWORD`. Not officially supported by LogicMonitor; may change or stop working at any time.
+  - `translate_log_query` *(read-only, unofficial API v4)* - Translate a plain-English natural-language log query into LQL via Log Copilot (`POST /santaba/rest/log/query/english`), which can then be executed with `search_logs`. Output is AI-generated (may require syntax/semantic review) and ignores time ranges (pass `startAtMS`/`endAtMS` separately to `search_logs`). Requires `LM_JSESSIONID` or local `LM_USERNAME` + `LM_PASSWORD`. Not officially supported by LogicMonitor; may change or stop working at any time.
 
 ## Security Considerations
 
@@ -1014,6 +1059,12 @@ export MCP_BEARER_TOKEN=$(openssl rand -base64 32)
 - Use environment variables or `.env` files (`.env` is in `.gitignore`)
 - Rotate regularly (monthly recommended)
 - Use minimal required permissions in LogicMonitor portal
+
+**Experimental Portal Session Credentials (`LM_JSESSIONID`, `LM_USERNAME`, `LM_PASSWORD`):**
+- Only configure these if you enable experimental log tools (`MCP_ENABLE_EXPERIMENTAL_TOOLS=true`)
+- Never commit to version control or pass on shared command histories when avoidable (prefer environment variables or `.env`)
+- When using `LM_USERNAME` + `LM_PASSWORD`, use a dedicated least-privilege local account (e.g. read-only with `Logs & Traces -> Logs (View)` and `Partitions (View)`)
+- Treat `LM_JSESSIONID` as a sensitive session secret (equivalent to an active portal login)
 
 **MCP Server Token (`MCP_BEARER_TOKEN`):**
 - Generate strong tokens (32+ bytes): `openssl rand -base64 32`

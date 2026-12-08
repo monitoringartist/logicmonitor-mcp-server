@@ -4,4 +4,8 @@
  * Barrel re-export. Tool definitions now live in `./tools/`, split by domain.
  */
 
-export { getLogicMonitorTools } from './tools/index.js';
+export {
+  getLogicMonitorTools,
+  getExperimentalToolNames,
+  isExperimentalTool,
+} from './tools/index.js';

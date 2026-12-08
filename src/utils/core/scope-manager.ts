@@ -397,6 +397,10 @@ export const TOOL_SCOPE_REQUIREMENTS: Record<string, string[]> = {
   'get_action_rule_status': ['mcp:tools', 'lm:read'],
   'import_log_query_groups': ['mcp:tools', 'lm:write'],
   'get_focus_cost_usage': ['mcp:tools', 'lm:read'],
+
+  // Experimental tools (unofficial / internal LogicMonitor APIs)
+  'search_logs': ['mcp:tools', 'lm:read'],
+  'translate_log_query': ['mcp:tools', 'lm:read'],
 };
 
 /**
@@ -416,7 +420,7 @@ let toolReadOnlyMap: Map<string, boolean> | null = null;
 function getToolReadOnlyHint(toolName: string): boolean | undefined {
   if (!toolReadOnlyMap) {
     toolReadOnlyMap = new Map<string, boolean>();
-    for (const tool of getLogicMonitorTools(false)) {
+    for (const tool of getLogicMonitorTools(false, true)) {
       if (typeof tool.annotations?.readOnlyHint === 'boolean') {
         toolReadOnlyMap.set(tool.name, tool.annotations.readOnlyHint);
       }

@@ -75,12 +75,16 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
       client = new LogicMonitorClient({
         company: appConfig.lmCompany,
         bearerToken: customToken,
+        username: appConfig.lmUsername,
+        password: appConfig.lmPassword,
+        jsessionId: appConfig.lmJsessionId,
         logger: log,
       });
       handlers = new LogicMonitorHandlers(client, {
         collapseToolsLevel1: appConfig.collapseToolsLevel1,
         collapseToolsLevel2: appConfig.collapseToolsLevel2,
         readOnly: appConfig.readOnly,
+        enableExperimentalTools: appConfig.enableExperimentalTools,
       });
     }
 
@@ -156,12 +160,16 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
           const customClient = new LogicMonitorClient({
             company: appConfig.lmCompany,
             bearerToken: currentCustomToken,
+            username: appConfig.lmUsername,
+            password: appConfig.lmPassword,
+            jsessionId: appConfig.lmJsessionId,
             logger: log,
           });
           currentHandlers = new LogicMonitorHandlers(customClient, {
             collapseToolsLevel1: appConfig.collapseToolsLevel1,
             collapseToolsLevel2: appConfig.collapseToolsLevel2,
             readOnly: appConfig.readOnly,
+            enableExperimentalTools: appConfig.enableExperimentalTools,
           });
         } else if (!currentHandlers) {
           throw new Error('LogicMonitor credentials not configured.');

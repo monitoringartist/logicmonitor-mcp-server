@@ -38,7 +38,7 @@ const SENSITIVE_FIELDS = [
   'credential', 'credentials',
   'client_id', 'clientid',
   // Additional sensitive patterns
-  'cookie', 'csrf', 'nonce',
+  'cookie', 'csrf', 'nonce', 'jsessionid',
 ];
 
 /**

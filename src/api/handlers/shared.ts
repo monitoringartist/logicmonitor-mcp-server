@@ -7,6 +7,7 @@
 import { LogicMonitorApiError } from '../../utils/core/lm-error.js';
 import { MCPError, ErrorCodes, ErrorSuggestions, createMCPError } from '../../utils/core/error-handler.js';
 import { LogicMonitorClient } from '../client.js';
+import { isExperimentalTool } from '../tools.js';
 
 export { validateFields } from '../../utils/helpers/validate-fields.js';
 
@@ -163,6 +164,61 @@ export function filterFields<T extends Record<string, any>>(obj: T, fields: stri
 export function convertLMErrorToMCPError(error: LogicMonitorApiError, toolName: string): MCPError {
   const httpStatus = error.status;
   const lmError = error.errorMessage;
+
+  // Experimental tools use unofficial internal LogicMonitor APIs (e.g. API v4)
+  // that do not accept Bearer tokens and may change or stop working at any time.
+  if (isExperimentalTool(toolName)) {
+    let code: string = ErrorCodes.API_REQUEST_FAILED;
+    let suggestions: string[];
+
+    if (httpStatus === 401 || httpStatus === 403) {
+      code = httpStatus === 401 ? ErrorCodes.AUTHENTICATION_FAILED : ErrorCodes.INSUFFICIENT_PERMISSIONS;
+      suggestions = [
+        'Experimental log tools require portal session auth (LM_JSESSIONID or local LM_USERNAME + LM_PASSWORD), not LM_BEARER_TOKEN',
+        'Verify the portal user has "Logs & Traces -> Logs (View)" and "Logs & Traces -> Partitions (View)" permissions',
+        'If using LM_JSESSIONID, refresh the cookie from an active LogicMonitor browser session',
+      ];
+    } else if (httpStatus === 429) {
+      code = ErrorCodes.RATE_LIMIT_EXCEEDED;
+      suggestions = [...ErrorSuggestions.rateLimit];
+    } else if (httpStatus === 400 || httpStatus === 404 || httpStatus === 406 || httpStatus === 415) {
+      code = httpStatus === 400 ? ErrorCodes.INVALID_PARAMETERS : ErrorCodes.API_REQUEST_FAILED;
+      suggestions = [
+        `"${toolName}" is an experimental tool using an unofficial LogicMonitor internal API v4 endpoint that may have changed or been removed`,
+        'Check your query syntax and parameters (for search_logs, verify LQL syntax and time range)',
+        'Check the LogicMonitor portal logs UI Network tab to verify if the internal API v4 contract changed',
+      ];
+    } else if (httpStatus >= 500) {
+      code = ErrorCodes.API_REQUEST_FAILED;
+      suggestions = toolName === 'translate_log_query'
+        ? [
+          'Log Copilot returns HTTP 500 for empty, ambiguous, or off-topic English prompts — try rephrasing as a specific log query',
+          '"translate_log_query" uses an unofficial internal API v4 endpoint that may have changed or be temporarily unavailable',
+          'You can write an LQL query directly and call search_logs instead',
+        ]
+        : [
+          `"${toolName}" uses an unofficial internal LogicMonitor API v4 endpoint that may have changed or be experiencing issues`,
+          'Try narrowing the time range or setting isAsync: true for larger time windows',
+          'Retry in a moment or check the LogicMonitor portal logs UI',
+        ];
+    } else {
+      suggestions = [
+        `"${toolName}" is an experimental tool using an unofficial LogicMonitor API that may change or stop working at any time`,
+      ];
+    }
+
+    return new MCPError(
+      lmError || error.message,
+      code,
+      {
+        tool: toolName,
+        httpStatus,
+        experimental: true,
+        apiError: error.toJSON(),
+      },
+      suggestions,
+    );
+  }
 
   // Determine error code and suggestions based on operation and HTTP status
   let code: string = ErrorCodes.API_REQUEST_FAILED;

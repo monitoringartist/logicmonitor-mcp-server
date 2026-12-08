@@ -11,7 +11,7 @@ import { getLogicMonitorTools } from '../tools.js';
 import { getRegisteredToolNames } from './index.js';
 
 describe('tool handler registry', () => {
-  const declaredNames = getLogicMonitorTools(false).map(t => t.name);
+  const declaredNames = getLogicMonitorTools(false, true).map(t => t.name);
   const registeredNames = getRegisteredToolNames();
 
   it('registers a handler for every declared tool', () => {

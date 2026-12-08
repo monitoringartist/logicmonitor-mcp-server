@@ -163,6 +163,22 @@ describe('LogicMonitorApiError', () => {
       
       expect(formatted).toBe('HTTP 429 Too Many Requests (LM Error 1429) - Rate limit exceeded [/device/devices]');
     });
+
+    it('should serialize object errorDetail as JSON rather than [object Object]', () => {
+      const error = new LogicMonitorApiError('Unsupported API Version', {
+        status: 400,
+        errorCode: 1400,
+        errorMessage: 'Unsupported API Version',
+        errorDetail: { 'External calls are not supported for API Version': 4 },
+        path: '/log/search',
+      });
+
+      const formatted = error.toMCPError();
+
+      expect(formatted).not.toContain('[object Object]');
+      expect(formatted).toContain('External calls are not supported for API Version');
+      expect(formatted).toContain('[/log/search]');
+    });
   });
 
   describe('toJSON', () => {

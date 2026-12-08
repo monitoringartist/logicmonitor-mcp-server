@@ -13,7 +13,7 @@ import { MCPError, ErrorCodes } from '../../utils/core/error-handler.js';
 import { ToolHandlerMap, validateFields, handleToolError } from './shared.js';
 import type { ProgressCallback } from './shared.js';
 import { normalizeToolArgs } from '../param-aliases.js';
-import { getLogicMonitorTools } from '../tools.js';
+import { getLogicMonitorTools, isExperimentalTool } from '../tools.js';
 import {
   buildCollapsedTools,
   type CollapseResult,
@@ -48,6 +48,7 @@ import { integrationsToolHandlers } from './integrations.js';
 import { miscToolHandlers } from './misc.js';
 import { netscansToolHandlers } from './netscans.js';
 import { costOptimizationToolHandlers } from './cost-optimization.js';
+import { experimentalToolHandlers } from './experimental.js';
 
 /**
  * The complete tool registry: every tool name maps to exactly one handler.
@@ -83,6 +84,7 @@ const TOOL_REGISTRY: ToolHandlerMap = {
   ...miscToolHandlers,
   ...netscansToolHandlers,
   ...costOptimizationToolHandlers,
+  ...experimentalToolHandlers,
 };
 
 /** Names of all tools that have a registered handler. */
@@ -108,6 +110,12 @@ export interface LogicMonitorHandlerOptions {
    * Mirrors the read-only filtering applied to the advertised tool list.
    */
   readOnly?: boolean;
+  /**
+   * When true, allow execution of experimental tools (which use unofficial /
+   * internal LogicMonitor APIs that may change or stop working at any time).
+   * Default: false.
+   */
+  enableExperimentalTools?: boolean;
 }
 
 export class LogicMonitorHandlers {
@@ -133,9 +141,12 @@ export class LogicMonitorHandlers {
    */
   private getCollapsePlan(): CollapseResult {
     if (!this.collapsePlan) {
-      this.collapsePlan = buildCollapsedTools(getLogicMonitorTools(false), {
-        level2: this.options.collapseToolsLevel2 === true,
-      });
+      this.collapsePlan = buildCollapsedTools(
+        getLogicMonitorTools(false, this.options.enableExperimentalTools === true),
+        {
+          level2: this.options.collapseToolsLevel2 === true,
+        },
+      );
     }
     return this.collapsePlan;
   }
@@ -255,6 +266,18 @@ export class LogicMonitorHandlers {
           'Check the tool name spelling',
           'Run list_tools to see available tools',
           'Verify you are using a supported tool version',
+        ],
+      );
+    }
+
+    if (isExperimentalTool(toolName) && !this.options.enableExperimentalTools) {
+      throw new MCPError(
+        `Tool "${toolName}" is an experimental tool and is disabled by default. Experimental tools rely on unofficial LogicMonitor APIs that are not officially supported and may change or stop working at any time.`,
+        ErrorCodes.INSUFFICIENT_PERMISSIONS,
+        { toolName, experimental: true },
+        [
+          'Enable experimental tools via MCP_ENABLE_EXPERIMENTAL_TOOLS=true or --enable-experimental-tools',
+          'For experimental log search, also configure LM_JSESSIONID or local LM_USERNAME + LM_PASSWORD',
         ],
       );
     }
