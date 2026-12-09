@@ -25,9 +25,15 @@ export interface HTTPSessionCallbacks {
   getSession: (sessionId: string) => HTTPSessionInfo | undefined;
   createSession: (sessionId: string) => { server: Server; cleanup: () => Promise<void> };
   onSessionInitialized?: (sessionId: string, sessionInfo: HTTPSessionInfo) => void | Promise<void>;
+  onSessionNotFound?: (sessionId: string, method: string) => void;
   onClose: (sessionId: string) => void | Promise<void>;
   eventStore?: EventStore;
   onError?: (error: Error, sessionId?: string) => void;
+}
+
+export interface StatelessHTTPRequestCallbacks {
+  createRequestServer: () => { server: Server; cleanup: () => Promise<void> };
+  onError?: (error: Error) => void;
 }
 
 /**
@@ -47,6 +53,7 @@ export async function handleHTTPRequest(
   if (sessionId) {
     const sessionInfo = callbacks.getSession(sessionId);
     if (!sessionInfo) {
+      callbacks.onSessionNotFound?.(sessionId, req.method);
       res.status(404).json({
         jsonrpc: '2.0',
         error: {
@@ -179,6 +186,90 @@ export async function handleHTTPRequest(
       callbacks.onError(error, newSessionId);
     }
     await closeSession();
+    if (!res.headersSent) {
+      res.status(500).json({
+        jsonrpc: '2.0',
+        error: {
+          code: -32603,
+          message: 'Internal error',
+        },
+        id: null,
+      });
+    }
+  }
+}
+
+/**
+ * Handles Streamable HTTP requests in stateless mode (`sessionIdGenerator: undefined`).
+ *
+ * Each POST request uses a fresh MCP `Server` and `StreamableHTTPServerTransport`
+ * instance and does not issue or validate `Mcp-Session-Id` headers. This prevents
+ * `404 Session not found` errors in multi-replica deployments or with clients that
+ * terminate sessions between tool calls.
+ */
+export async function handleStatelessHTTPRequest(
+  req: Request,
+  res: Response,
+  callbacks: StatelessHTTPRequestCallbacks,
+): Promise<void> {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    res.status(405).json({
+      jsonrpc: '2.0',
+      error: {
+        code: -32000,
+        message: 'Method not allowed in stateless HTTP mode.',
+      },
+      id: null,
+    });
+    return;
+  }
+
+  let parsedBody: unknown;
+  try {
+    parsedBody = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+  } catch {
+    res.status(400).json({
+      jsonrpc: '2.0',
+      error: {
+        code: -32700,
+        message: 'Parse error: Invalid JSON',
+      },
+      id: null,
+    });
+    return;
+  }
+
+  const { server, cleanup } = callbacks.createRequestServer();
+  const transport = new StreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+  });
+
+  let closed = false;
+  const closeRequest = async () => {
+    if (closed) return;
+    closed = true;
+    await transport.close().catch(() => {});
+    await server.close().catch(() => {});
+    await cleanup();
+  };
+
+  transport.onerror = (error) => {
+    callbacks.onError?.(error);
+  };
+
+  res.on('close', () => {
+    void closeRequest();
+  });
+
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(req, res, parsedBody);
+  } catch (error) {
+    if (callbacks.onError && error instanceof Error) {
+      callbacks.onError(error);
+    }
+    await closeRequest();
     if (!res.headersSent) {
       res.status(500).json({
         jsonrpc: '2.0',

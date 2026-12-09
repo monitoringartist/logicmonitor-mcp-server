@@ -41,6 +41,7 @@ describe('CLI Configuration Parser', () => {
     delete process.env.MCP_ADDRESS;
     delete process.env.MCP_BASE_PATH;
     delete process.env.MCP_ENDPOINT_PATH;
+    delete process.env.MCP_STATELESS_HTTP;
     delete process.env.MCP_DEBUG;
     delete process.env.MCP_LOG_FORMAT;
     delete process.env.MCP_LOG_LEVEL;
@@ -411,6 +412,20 @@ describe('CLI Configuration Parser', () => {
         const config = parseConfig();
 
         expect(config.allowUnauthenticated).toBe(true);
+      });
+
+      it('should default statelessHttp to true and support CLI/env opt-out with env precedence', () => {
+        expect(parseConfig().statelessHttp).toBe(true);
+
+        process.argv = ['node', 'script.js', '--stateful-http'];
+        expect(parseConfig().statelessHttp).toBe(false);
+
+        process.env.MCP_STATELESS_HTTP = 'true';
+        expect(parseConfig().statelessHttp).toBe(true);
+
+        process.argv = ['node', 'script.js', '--stateless-http'];
+        process.env.MCP_STATELESS_HTTP = 'false';
+        expect(parseConfig().statelessHttp).toBe(false);
       });
     });
 

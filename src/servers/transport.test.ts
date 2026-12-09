@@ -265,6 +265,7 @@ describe('MCP Transport & Protocol Fixes', () => {
 
       const httpSessions = new Map<string, HTTPSessionInfo>();
       const eventStore = new InMemoryEventStore();
+      const notFoundCalls: Array<{ sid: string; method: string }> = [];
 
       const handler = async (req: express.Request, res: express.Response) => {
         await handleHTTPRequest(req, res, {
@@ -277,6 +278,9 @@ describe('MCP Transport & Protocol Fixes', () => {
             }),
           onSessionInitialized: (sid, info) => {
             httpSessions.set(sid, info);
+          },
+          onSessionNotFound: (sid, method) => {
+            notFoundCalls.push({ sid, method });
           },
           onClose: (sid) => {
             httpSessions.delete(sid);
@@ -375,6 +379,162 @@ describe('MCP Transport & Protocol Fixes', () => {
           body: JSON.stringify({ jsonrpc: '2.0', method: 'ping', id: 4 }),
         });
         expect(postAfterDelete.status).toBe(404);
+        expect(notFoundCalls).toEqual([{ sid: sessionId!, method: 'POST' }]);
+      } finally {
+        await stopExpressApp(server);
+      }
+    });
+
+    it('supports stateless Streamable HTTP mode across consecutive tool calls and stale session headers', async () => {
+      const app = express();
+      app.use(express.json());
+
+      const sessionScopes = new Map<string, string>();
+      const mockHandlers = {
+        handleToolCall: jest.fn<(name: string, args: Record<string, unknown>) => Promise<unknown>>()
+          .mockResolvedValue({ ok: true, events: 2 }),
+        formatResponse: jest.fn<(r: unknown) => string>().mockImplementation((r) => JSON.stringify(r)),
+      } as unknown as LogicMonitorHandlers;
+
+      const { registerMcpRoutes } = await import('./mcp-routes.js');
+      registerMcpRoutes(app, {
+        appConfig: {
+          transport: 'streamable-http',
+          address: '127.0.0.1:0',
+          endpointPath: '/mcp',
+          statelessHttp: true,
+          debug: false,
+          logFormat: 'json',
+          logLevel: 'error',
+          readOnly: true,
+          enableExperimentalTools: true,
+          collapseToolsLevel1: false,
+          collapseToolsLevel2: false,
+          lmCompany: 'test',
+          lmBearerToken: 'test-token',
+          lmJsessionIdKeepaliveMinutes: 15,
+          allowUnauthenticated: true,
+        },
+        version: '1.0.0-test',
+        transportMode: 'http-only',
+        endpointPath: '/mcp',
+        tools: [
+          {
+            name: 'search_logs',
+            description: 'Search logs',
+            annotations: { readOnlyHint: true },
+            inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
+          },
+          {
+            name: 'delete_resource',
+            description: 'Delete resource',
+            annotations: { readOnlyHint: false },
+            inputSchema: { type: 'object', properties: { deviceId: { type: 'number' } } },
+          },
+        ],
+        lmHandlers: mockHandlers,
+        sessionScopes,
+        authLimiter: (_req, _res, next) => next(),
+        ensureAuthenticated: (req, _res, next) => {
+          (req as any).user = { username: 'static-token-user' };
+          (req as any).tokenScope = 'mcp:tools lm:read';
+          next();
+        },
+        log: () => {},
+      });
+
+      const { server, port } = await startExpressApp(app);
+
+      try {
+        // 1. Initialize emits no Mcp-Session-Id header
+        const initRes = await fetch(`http://127.0.0.1:${port}/mcp`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json, text/event-stream',
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            method: 'initialize',
+            params: {
+              protocolVersion: '2025-03-26',
+              capabilities: {},
+              clientInfo: { name: 'stateless-client', version: '1.0.0' },
+            },
+            id: 1,
+          }),
+        });
+        expect(initRes.status).toBe(200);
+        expect(initRes.headers.get('mcp-session-id')).toBeNull();
+        expect(await initRes.text()).toContain('LogicMonitor MCP Server');
+
+        // 2. First search_logs call without Mcp-Session-Id succeeds
+        const call1 = await fetch(`http://127.0.0.1:${port}/mcp`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json, text/event-stream',
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            method: 'tools/call',
+            params: { name: 'search_logs', arguments: { query: '*' } },
+            id: 2,
+          }),
+        });
+        expect(call1.status).toBe(200);
+        expect(await call1.text()).toContain('\\"events\\":2');
+
+        // 3. DELETE /mcp returns 405 Method Not Allowed (does not break subsequent calls)
+        const delRes = await fetch(`http://127.0.0.1:${port}/mcp`, {
+          method: 'DELETE',
+          headers: { 'Mcp-Session-Id': 'stale-session-id' },
+        });
+        expect(delRes.status).toBe(405);
+        expect(delRes.headers.get('allow')).toBe('POST');
+
+        // 4. GET /mcp returns 405 Method Not Allowed
+        const getRes = await fetch(`http://127.0.0.1:${port}/mcp`, {
+          method: 'GET',
+          headers: { Accept: 'text/event-stream' },
+        });
+        expect(getRes.status).toBe(405);
+
+        // 5. Second search_logs call even WITH a stale Mcp-Session-Id still succeeds
+        const call2 = await fetch(`http://127.0.0.1:${port}/mcp`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json, text/event-stream',
+            'Mcp-Session-Id': 'stale-session-id',
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            method: 'tools/call',
+            params: { name: 'search_logs', arguments: { query: 'error' } },
+            id: 3,
+          }),
+        });
+        expect(call2.status).toBe(200);
+        expect(await call2.text()).toContain('\\"events\\":2');
+
+        // 6. Scope enforcement still applies in stateless mode
+        const denied = await fetch(`http://127.0.0.1:${port}/mcp`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json, text/event-stream',
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            method: 'tools/call',
+            params: { name: 'delete_resource', arguments: { deviceId: 1 } },
+            id: 4,
+          }),
+        });
+        expect(denied.status).toBe(200);
+        expect(await denied.text()).toContain('insufficient_scope');
+        expect((mockHandlers.handleToolCall as jest.Mock)).toHaveBeenCalledTimes(2);
       } finally {
         await stopExpressApp(server);
       }

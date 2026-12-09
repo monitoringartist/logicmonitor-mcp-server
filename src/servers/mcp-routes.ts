@@ -16,7 +16,11 @@ import { isMCPError } from '../utils/core/error-handler.js';
 import { ServerConfig } from '../utils/core/cli-config.js';
 import { createServer, formatToolErrorResult } from './server.js';
 import { handleSSEConnection, handleSSEMessage } from './sse.js';
-import { handleHTTPRequest, HTTPSessionInfo } from './streamable-http.js';
+import {
+  handleHTTPRequest,
+  handleStatelessHTTPRequest,
+  HTTPSessionInfo,
+} from './streamable-http.js';
 import { LoggerFn } from './logger.js';
 
 export interface McpRoutesDeps {
@@ -65,7 +69,10 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
   const sessionClientCapabilities = new Map<string, any>();
   const eventStore = new InMemoryEventStore();
 
-  function createMCPServer(sessionId?: string): Server {
+  function createMCPServer(
+    sessionId?: string,
+    options?: { userScope?: string; silentCleanup?: boolean },
+  ): { server: Server; cleanup: () => Promise<void> } {
     const customToken = sessionId ? sessionBearerTokens.get(sessionId) : undefined;
     let handlers = lmHandlers;
     let client = lmClient;
@@ -88,7 +95,7 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
       });
     }
 
-    const userScope = sessionId ? sessionScopes.get(sessionId) || 'mcp:tools' : 'mcp:tools';
+    const userScope = options?.userScope ?? (sessionId ? sessionScopes.get(sessionId) || 'mcp:tools' : 'mcp:tools');
 
     const { server, cleanup, startNotificationIntervals } = createServer({
       version,
@@ -98,6 +105,7 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
       sessionId,
       userScope,
       enablePeriodicUpdates: false,
+      silentCleanup: options?.silentCleanup,
     });
 
     if (sessionId) {
@@ -215,7 +223,7 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
       }
     });
 
-    return server;
+    return { server, cleanup };
   }
 
   function cleanupSessionMaps(sessionId: string) {
@@ -267,10 +275,42 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
 
   // Streamable HTTP transport
   if (transportMode !== 'sse-only') {
+    const isStateless = appConfig.statelessHttp ?? true;
+
     const handleStreamableHttp = async (req: Request, res: Response) => {
       const username = (req.user as any)?.username;
       const tokenScope = (req as any)?.tokenScope as string | undefined;
-      log('debug', 'MCP HTTP request', { method: req.method, username });
+      const reqSessionId = req.headers['mcp-session-id'] as string | undefined;
+      log('debug', 'MCP HTTP request', {
+        method: req.method,
+        username,
+        sessionId: reqSessionId,
+        stateless: isStateless,
+      });
+
+      if (isStateless) {
+        await handleStatelessHTTPRequest(req, res, {
+          createRequestServer: () =>
+            createMCPServer(undefined, {
+              userScope: tokenScope || 'mcp:tools',
+              silentCleanup: true,
+            }),
+          onError: (error) => {
+            log('error', 'Error handling stateless MCP HTTP request', {
+              error: error.message,
+              username,
+            });
+          },
+        });
+        return;
+      }
+
+      if (req.method === 'DELETE' && reqSessionId) {
+        log('info', 'MCP HTTP session termination requested by client (DELETE)', {
+          username,
+          sessionId: reqSessionId,
+        });
+      }
 
       await handleHTTPRequest(req, res, {
         getSession: (sessionId) => httpSessions.get(sessionId),
@@ -279,15 +319,18 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
           if (tokenScope) {
             sessionScopes.set(sessionId, tokenScope);
           }
-          const server = createMCPServer(sessionId);
-          const storedInfo = mcpServers.get(sessionId);
-          return {
-            server,
-            cleanup: storedInfo ? storedInfo.cleanup : async () => {},
-          };
+          return createMCPServer(sessionId);
         },
         onSessionInitialized: (sessionId, sessionInfo) => {
           httpSessions.set(sessionId, sessionInfo);
+          log('info', 'MCP HTTP session initialized', { username, sessionId });
+        },
+        onSessionNotFound: (sessionId, method) => {
+          log('warn', 'MCP HTTP session not found (404)', {
+            method,
+            username,
+            sessionId,
+          });
         },
         onClose: async (sessionId) => {
           log('info', 'MCP HTTP session terminated', { username, sessionId });

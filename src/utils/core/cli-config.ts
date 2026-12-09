@@ -11,6 +11,10 @@ export interface ServerConfig {
   address: string;
   basePath?: string;
   endpointPath: string;
+  // Run Streamable HTTP transport in stateless mode (no Mcp-Session-Id tracking;
+  // fresh transport per request). Default true; set MCP_STATELESS_HTTP=false or
+  // pass --stateful-http to opt into stateful Mcp-Session-Id sessions.
+  statelessHttp?: boolean;
 
   // TLS configuration (for streamable-http transport only)
   tlsCertFile?: string;
@@ -126,6 +130,12 @@ export function parseConfig(): ServerConfig {
   const address = process.env.MCP_ADDRESS || getFlag('', '--address') || 'localhost:3000';
   const basePath = process.env.MCP_BASE_PATH || getFlag('', '--base-path');
   const endpointPath = process.env.MCP_ENDPOINT_PATH || getFlag('', '--endpoint-path') || '/mcp';
+  const statelessHttp =
+    process.env.MCP_STATELESS_HTTP === 'false'
+      ? false
+      : process.env.MCP_STATELESS_HTTP === 'true'
+        ? true
+        : !hasFlag('', '--stateful-http');
 
   // TLS configuration (env takes precedence)
   const tlsCertFile = process.env.MCP_TLS_CERT_FILE || getFlag('', '--server.tls-cert-file');
@@ -185,6 +195,7 @@ export function parseConfig(): ServerConfig {
     address,
     basePath,
     endpointPath,
+    statelessHttp,
     tlsCertFile,
     tlsKeyFile,
     debug,
@@ -399,6 +410,16 @@ TRANSPORT OPTIONS:
   --endpoint-path <path>     Endpoint path for streamable-http
                              Default: /mcp
                              Env: MCP_ENDPOINT_PATH
+
+  --stateless-http           Run Streamable HTTP transport in stateless mode
+                             (no Mcp-Session-Id tracking; fresh transport per
+                             request). Prevents 404 Session not found errors in
+                             multi-replica deployments or with clients that
+                             close sessions between tool calls.
+                             Default: true
+                             To enable stateful sessions: --stateful-http or
+                             MCP_STATELESS_HTTP=false
+                             Env: MCP_STATELESS_HTTP
 
 TLS CONFIGURATION (streamable-http transport only):
   --server.tls-cert-file <path>  Path to TLS certificate file for HTTPS

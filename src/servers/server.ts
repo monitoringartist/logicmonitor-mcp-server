@@ -80,6 +80,7 @@ export interface ServerConfig {
   sessionId?: string;
   userScope?: string;
   enablePeriodicUpdates?: boolean;
+  silentCleanup?: boolean;
 }
 
 export interface ServerInstance {
@@ -121,6 +122,7 @@ export function createServer(config: ServerConfig): ServerInstance {
     lmHandlers,
     sessionId,
     userScope = 'mcp:tools',
+    silentCleanup = false,
   } = config;
 
   const instructions = `
@@ -341,7 +343,9 @@ export function createServer(config: ServerConfig): ServerInstance {
 
   // Cleanup function - clear all intervals
   const cleanup = async () => {
-    console.error('[LogicMonitor MCP] Cleaning up server resources');
+    if (!silentCleanup) {
+      console.error('[LogicMonitor MCP] Cleaning up server resources');
+    }
     intervals.forEach(clearInterval);
     intervals.length = 0;
     subscriptions.clear();

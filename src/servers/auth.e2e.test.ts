@@ -323,8 +323,6 @@ describe('Authentication E2E Tests', () => {
       expect(health.version).toBeDefined();
     });
 
-    let noAuthSessionId: string;
-
     it('should allow access to /mcp without authentication (200)', async () => {
       const response = await makeRequest(server.port, '/mcp', {
         method: 'POST',
@@ -344,8 +342,7 @@ describe('Authentication E2E Tests', () => {
         }),
       });
       expect(response.status).toBe(200);
-      noAuthSessionId = response.headers['mcp-session-id'] as string;
-      expect(noAuthSessionId).toBeDefined();
+      expect(response.headers['mcp-session-id']).toBeUndefined();
       const result = parseMCPResponse(response.body, response.headers['content-type']);
       expect(result.jsonrpc).toBe('2.0');
       expect(result.result).toBeDefined();
@@ -364,7 +361,6 @@ describe('Authentication E2E Tests', () => {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json, text/event-stream',
-          'Mcp-Session-Id': noAuthSessionId,
         },
         body: JSON.stringify({
           jsonrpc: '2.0',
@@ -385,7 +381,6 @@ describe('Authentication E2E Tests', () => {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json, text/event-stream',
-          'Mcp-Session-Id': noAuthSessionId,
         },
         body: JSON.stringify({
           jsonrpc: '2.0',
@@ -485,8 +480,6 @@ describe('Authentication E2E Tests', () => {
       expect(response.status).toBe(401);
     });
 
-    let bearerSessionId: string;
-
     it('should allow access to /mcp with valid bearer token (200)', async () => {
       const response = await makeRequest(server.port, '/mcp', {
         method: 'POST',
@@ -507,8 +500,7 @@ describe('Authentication E2E Tests', () => {
         }),
       });
       expect(response.status).toBe(200);
-      bearerSessionId = response.headers['mcp-session-id'] as string;
-      expect(bearerSessionId).toBeDefined();
+      expect(response.headers['mcp-session-id']).toBeUndefined();
       const result = parseMCPResponse(response.body, response.headers['content-type']);
       expect(result.result).toBeDefined();
     });
@@ -534,7 +526,6 @@ describe('Authentication E2E Tests', () => {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json, text/event-stream',
-          'Mcp-Session-Id': bearerSessionId,
           Authorization: `Bearer ${BEARER_TOKEN}`,
         },
         body: JSON.stringify({
@@ -556,7 +547,6 @@ describe('Authentication E2E Tests', () => {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json, text/event-stream',
-          'Mcp-Session-Id': bearerSessionId,
           Authorization: `Bearer ${BEARER_TOKEN}`,
         },
         body: JSON.stringify({
@@ -738,8 +728,6 @@ describe('Authentication E2E Tests', () => {
       expect(response.status).toBe(401);
     });
 
-    let mixedSessionId: string;
-
     it('should allow access to /mcp with valid bearer token (200)', async () => {
       const response = await makeRequest(server.port, '/mcp', {
         method: 'POST',
@@ -760,8 +748,7 @@ describe('Authentication E2E Tests', () => {
         }),
       });
       expect(response.status).toBe(200);
-      mixedSessionId = response.headers['mcp-session-id'] as string;
-      expect(mixedSessionId).toBeDefined();
+      expect(response.headers['mcp-session-id']).toBeUndefined();
     });
 
     it('should deny access to /mcp/sse without token (401)', async () => {
@@ -784,7 +771,6 @@ describe('Authentication E2E Tests', () => {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json, text/event-stream',
-          'Mcp-Session-Id': mixedSessionId,
           Authorization: `Bearer ${BEARER_TOKEN}`,
         },
         body: JSON.stringify({

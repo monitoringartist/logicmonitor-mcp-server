@@ -81,6 +81,7 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
     log_format: LOG_FORMAT,
     read_only: ONLY_READONLY_TOOLS,
     experimental_tools: ENABLE_EXPERIMENTAL_TOOLS,
+    stateless_http: appConfig.statelessHttp ?? true,
   });
 
   if (oauthConfig) {
@@ -550,6 +551,7 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
         mode: TRANSPORT_MODE,
         http: TRANSPORT_MODE !== 'sse-only',
         sse: TRANSPORT_MODE !== 'http-only',
+        stateless: appConfig.statelessHttp ?? true,
       },
     });
   });
@@ -613,6 +615,7 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
       if (MCP_BEARER_TOKEN) log('info', 'Auth: Static Bearer Token');
       if (!hasAuthentication) log('warn', 'Auth: UNAUTHENTICATED ACCESS (no auth configured)');
       log('info', `Transport: ${TRANSPORT} (mode: ${TRANSPORT_MODE})`);
+      log('info', `HTTP Session Mode: ${(appConfig.statelessHttp ?? true) ? 'stateless' : 'stateful'}`);
       log('info', `Tools: ${TOOLS.length}${ONLY_READONLY_TOOLS ? ' (read-only)' : ''}`);
     });
   }
