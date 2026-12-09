@@ -5,7 +5,7 @@
  * configured transport is "stdio".
  */
 
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { LogicMonitorClient } from '../api/client.js';
 import { LogicMonitorHandlers } from '../api/handlers.js';
 import { getLogicMonitorTools } from '../api/tools.js';
@@ -88,49 +88,46 @@ export function runStdio(appConfig: ServerConfig, version: string): void {
     console.error(`ℹ️  Collapsed tools (${levelLabel}): ${beforeCount} -> ${TOOLS.length} tools`);
   }
 
-  // Create server instance using factory pattern
-  const { server, cleanup, startNotificationIntervals } = createServer({
-    version: SERVER_VERSION,
-    tools: TOOLS,
-    lmClient,
-    lmHandlers,
-    enablePeriodicUpdates: false, // Disable periodic updates for STDIO
-  });
+  // Start the STDIO server using MCP SDK v2 serveStdio (supports both 2026-07-28 and 2025-era clients)
+  const cleanups: Array<() => Promise<void>> = [];
+  const handle = serveStdio(
+    () => {
+      const instance = createServer({
+        version: SERVER_VERSION,
+        tools: TOOLS,
+        lmClient,
+        lmHandlers,
+        enablePeriodicUpdates: false, // Disable periodic updates for STDIO
+      });
+      cleanups.push(instance.cleanup);
+      return instance.server;
+    },
+    {
+      onerror: (error) => {
+        console.error('Server error:', error);
+      },
+    },
+  );
 
-  // Start the STDIO server
-  async function main() {
-    const transport = new StdioServerTransport();
-    await server.connect(transport);
-
-    // Start notification intervals if enabled
-    if (startNotificationIntervals) {
-      startNotificationIntervals();
-    }
-
-    console.error(`LogicMonitor MCP Server v${SERVER_VERSION} running on stdio`);
-    if (LM_COMPANY && LM_BEARER_TOKEN) {
-      console.error(`LogicMonitor credentials configured for company: ${LM_COMPANY}`);
-    }
-    console.error(`Available tools: ${TOOLS.length}${ONLY_READONLY_TOOLS ? ' (read-only mode)' : ''}`);
+  console.error(`LogicMonitor MCP Server v${SERVER_VERSION} running on stdio`);
+  if (LM_COMPANY && LM_BEARER_TOKEN) {
+    console.error(`LogicMonitor credentials configured for company: ${LM_COMPANY}`);
   }
+  console.error(`Available tools: ${TOOLS.length}${ONLY_READONLY_TOOLS ? ' (read-only mode)' : ''}`);
 
-  // Handle graceful shutdown
-  process.on('SIGINT', async () => {
-    console.error('\n🛑 Received SIGINT, shutting down gracefully...');
+  const shutdown = async (signal: string) => {
+    console.error(`\n🛑 Received ${signal}, shutting down gracefully...`);
     lmClient?.stopJsessionIdKeepalive();
-    await cleanup();
+    await handle.close().catch(() => {});
+    await Promise.all(cleanups.map(fn => fn()));
     process.exit(0);
+  };
+
+  process.on('SIGINT', () => {
+    void shutdown('SIGINT');
   });
 
-  process.on('SIGTERM', async () => {
-    console.error('\n🛑 Received SIGTERM, shutting down gracefully...');
-    lmClient?.stopJsessionIdKeepalive();
-    await cleanup();
-    process.exit(0);
-  });
-
-  main().catch((error) => {
-    console.error('Server error:', error);
-    process.exit(1);
+  process.on('SIGTERM', () => {
+    void shutdown('SIGTERM');
   });
 }

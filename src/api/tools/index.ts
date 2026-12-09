@@ -7,7 +7,7 @@
  * sorts by name.
  */
 
-import { Tool } from '@modelcontextprotocol/sdk/types.js';
+import { Tool } from '@modelcontextprotocol/server';
 import { devicesTools } from './devices.js';
 import { deviceGroupsTools } from './device-groups.js';
 import { alertsTools } from './alerts.js';

@@ -59,7 +59,8 @@
         "devops"
     ],
     "dependencies": {
-        "@modelcontextprotocol/sdk": "^1.32.2",
+        "@modelcontextprotocol/node": "^2.1.2",
+        "@modelcontextprotocol/server": "^2.5.0",
         "@types/jsonwebtoken": "^9.0.10",
         "cookie-parser": "^1.4.7",
         "cors": "^2.8.6",
@@ -75,6 +76,7 @@
     },
     "devDependencies": {
         "@jest/globals": "^30.5.2",
+        "@modelcontextprotocol/client": "^2.5.0",
         "@types/cookie-parser": "^1.4.10",
         "@types/cors": "^2.8.19",
         "@types/express": "^5.0.6",

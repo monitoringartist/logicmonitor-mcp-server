@@ -1,22 +1,208 @@
 /**
- * Streamable HTTP Transport Module
+ * Streamable HTTP Transport Module (MCP SDK v2)
  *
- * Handles MCP Streamable HTTP transport (POST, GET, DELETE) using the official
- * MCP SDK `StreamableHTTPServerTransport`.
+ * - Default stateless mode uses v2 `createMcpHandler` (`@modelcontextprotocol/server`)
+ *   adapted to Express/Node via `toNodeHandler` (`@modelcontextprotocol/node`).
+ *   This natively serves both the 2026-07-28 protocol revision and 2025-era
+ *   Streamable HTTP clients without in-memory HTTP session tracking.
+ * - Optional stateful mode (`MCP_STATELESS_HTTP=false` / `--stateful-http`) uses
+ *   `NodeStreamableHTTPServerTransport` (`@modelcontextprotocol/node`) with
+ *   `Mcp-Session-Id` tracking and `InMemoryEventStore` resumability.
  */
 
 import { Request, Response } from 'express';
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import {
-  StreamableHTTPServerTransport,
+  AuthInfo,
+  createMcpHandler,
   EventStore,
-} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
+  isInitializeRequest,
+  JSONRPCMessage,
+  LATEST_PROTOCOL_VERSION,
+  McpHttpHandler,
+  McpRequestContext,
+  PROTOCOL_VERSION_META_KEY,
+  Server,
+  SUPPORTED_PROTOCOL_VERSIONS,
+} from '@modelcontextprotocol/server';
+import {
+  NodeStreamableHTTPServerTransport,
+  toNodeHandler,
+} from '@modelcontextprotocol/node';
 import crypto from 'crypto';
+
+const ISO_DATE_VERSION_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Simple in-memory EventStore implementing MCP SDK v2's `EventStore` interface
+ * for Streamable HTTP SSE resumability (`Last-Event-ID`) in stateful mode.
+ */
+export class InMemoryEventStore implements EventStore {
+  private readonly events = new Map<string, { streamId: string; message: JSONRPCMessage }>();
+  private counter = 0;
+
+  async storeEvent(streamId: string, message: JSONRPCMessage): Promise<string> {
+    const eventId = `${streamId}_${++this.counter}_${crypto.randomBytes(4).toString('hex')}`;
+    this.events.set(eventId, { streamId, message });
+    return eventId;
+  }
+
+  async getStreamIdForEventId(eventId: string): Promise<string | undefined> {
+    return this.events.get(eventId)?.streamId;
+  }
+
+  async replayEventsAfter(
+    lastEventId: string,
+    { send }: { send: (eventId: string, message: JSONRPCMessage) => Promise<void> },
+  ): Promise<string> {
+    const target = this.events.get(lastEventId);
+    if (!target) {
+      return '';
+    }
+
+    let found = false;
+    for (const [eventId, entry] of this.events.entries()) {
+      if (entry.streamId !== target.streamId) {
+        continue;
+      }
+      if (eventId === lastEventId) {
+        found = true;
+        continue;
+      }
+      if (found) {
+        await send(eventId, entry.message);
+      }
+    }
+
+    return target.streamId;
+  }
+}
+
+function hasModernProtocolEnvelope(body: unknown): boolean {
+  if (!body || typeof body !== 'object') {
+    return false;
+  }
+  const items = Array.isArray(body) ? body : [body];
+  return items.some((item) => {
+    if (!item || typeof item !== 'object') return false;
+    const params = (item as Record<string, unknown>).params;
+    if (!params || typeof params !== 'object') return false;
+    const meta = (params as Record<string, unknown>)._meta;
+    if (!meta || typeof meta !== 'object') return false;
+    return PROTOCOL_VERSION_META_KEY in (meta as Record<string, unknown>);
+  });
+}
+
+/**
+ * Clamp newer `MCP-Protocol-Version` headers (e.g. `2026-07-28`) to the legacy
+ * `LATEST_PROTOCOL_VERSION` ONLY when the request does NOT carry a modern
+ * 2026-07-28 per-request `_meta` envelope. Modern 2026-07-28 requests pass
+ * through untouched to `createMcpHandler`'s native 2026-07-28 engine, while
+ * legacy clients that send a newer spec date header without an envelope still
+ * succeed on the legacy path instead of failing with 400.
+ *
+ * Updates both `req.headers` and `req.rawHeaders` because Node/Web adapters
+ * may read `rawHeaders`.
+ */
+function normalizeLegacyProtocolVersionHeader(req: Request, parsedBody?: unknown): void {
+  if (hasModernProtocolEnvelope(parsedBody)) {
+    return;
+  }
+
+  const raw = req.headers['mcp-protocol-version'];
+  const version = Array.isArray(raw) ? raw[0] : raw;
+  if (
+    !version ||
+    SUPPORTED_PROTOCOL_VERSIONS.includes(version) ||
+    !ISO_DATE_VERSION_RE.test(version) ||
+    version <= LATEST_PROTOCOL_VERSION
+  ) {
+    return;
+  }
+
+  req.headers['mcp-protocol-version'] = LATEST_PROTOCOL_VERSION;
+  if (Array.isArray(req.rawHeaders)) {
+    for (let i = 0; i < req.rawHeaders.length - 1; i += 2) {
+      if (req.rawHeaders[i].toLowerCase() === 'mcp-protocol-version') {
+        req.rawHeaders[i + 1] = LATEST_PROTOCOL_VERSION;
+      }
+    }
+  }
+}
+
+export interface StatelessHTTPHandlerOptions {
+  createRequestServer: (ctx: McpRequestContext) => Server | Promise<Server>;
+  onError?: (error: Error) => void;
+}
+
+export interface StatelessHTTPHandler {
+  handleRequest: (req: Request, res: Response, authInfo?: AuthInfo) => Promise<void>;
+  close: () => Promise<void>;
+}
+
+/**
+ * Creates a reusable stateless Streamable HTTP handler backed by MCP SDK v2's
+ * `createMcpHandler` + `toNodeHandler`. Supports both 2026-07-28 and 2025-era
+ * clients with zero in-memory HTTP session state.
+ */
+export function createStatelessHTTPHandler(
+  options: StatelessHTTPHandlerOptions,
+): StatelessHTTPHandler {
+  const mcpHandler: McpHttpHandler = createMcpHandler(
+    (ctx) => options.createRequestServer(ctx),
+    {
+      legacy: 'stateless',
+      onerror: options.onError,
+    },
+  );
+  const nodeHandler = toNodeHandler(mcpHandler, {
+    onerror: options.onError,
+  });
+
+  return {
+    handleRequest: async (req: Request, res: Response, authInfo?: AuthInfo): Promise<void> => {
+      if (req.method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        res.status(405).json({
+          jsonrpc: '2.0',
+          error: {
+            code: -32000,
+            message: 'Method not allowed in stateless HTTP mode.',
+          },
+          id: null,
+        });
+        return;
+      }
+
+      let parsedBody: unknown;
+      try {
+        parsedBody = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+      } catch {
+        res.status(400).json({
+          jsonrpc: '2.0',
+          error: {
+            code: -32700,
+            message: 'Parse error: Invalid JSON',
+          },
+          id: null,
+        });
+        return;
+      }
+
+      normalizeLegacyProtocolVersionHeader(req, parsedBody);
+
+      if (authInfo) {
+        (req as Request & { auth?: AuthInfo }).auth = authInfo;
+      }
+
+      await nodeHandler(req, res, parsedBody);
+    },
+    close: () => mcpHandler.close(),
+  };
+}
 
 export interface HTTPSessionInfo {
   server: Server;
-  transport: StreamableHTTPServerTransport;
+  transport: NodeStreamableHTTPServerTransport;
   sessionId: string;
   cleanup: () => Promise<void>;
 }
@@ -31,23 +217,16 @@ export interface HTTPSessionCallbacks {
   onError?: (error: Error, sessionId?: string) => void;
 }
 
-export interface StatelessHTTPRequestCallbacks {
-  createRequestServer: () => { server: Server; cleanup: () => Promise<void> };
-  onError?: (error: Error) => void;
-}
-
 /**
- * Handles Streamable HTTP requests (POST, GET, DELETE) for MCP sessions.
- *
- * @param req Express request
- * @param res Express response
- * @param callbacks Session lifecycle callbacks
+ * Handles stateful Streamable HTTP requests (POST, GET, DELETE) for legacy
+ * `Mcp-Session-Id` MCP sessions using `NodeStreamableHTTPServerTransport`.
  */
 export async function handleHTTPRequest(
   req: Request,
   res: Response,
   callbacks: HTTPSessionCallbacks,
 ): Promise<void> {
+  normalizeLegacyProtocolVersionHeader(req, req.method === 'POST' ? req.body : undefined);
   const sessionId = req.headers['mcp-session-id'] as string | undefined;
 
   if (sessionId) {
@@ -144,8 +323,8 @@ export async function handleHTTPRequest(
     await callbacks.onClose(newSessionId);
   };
 
-  let transport: StreamableHTTPServerTransport;
-  transport = new StreamableHTTPServerTransport({
+  let transport: NodeStreamableHTTPServerTransport;
+  transport = new NodeStreamableHTTPServerTransport({
     sessionIdGenerator: () => newSessionId,
     eventStore: callbacks.eventStore,
     onsessioninitialized: async (sid) => {
@@ -186,90 +365,6 @@ export async function handleHTTPRequest(
       callbacks.onError(error, newSessionId);
     }
     await closeSession();
-    if (!res.headersSent) {
-      res.status(500).json({
-        jsonrpc: '2.0',
-        error: {
-          code: -32603,
-          message: 'Internal error',
-        },
-        id: null,
-      });
-    }
-  }
-}
-
-/**
- * Handles Streamable HTTP requests in stateless mode (`sessionIdGenerator: undefined`).
- *
- * Each POST request uses a fresh MCP `Server` and `StreamableHTTPServerTransport`
- * instance and does not issue or validate `Mcp-Session-Id` headers. This prevents
- * `404 Session not found` errors in multi-replica deployments or with clients that
- * terminate sessions between tool calls.
- */
-export async function handleStatelessHTTPRequest(
-  req: Request,
-  res: Response,
-  callbacks: StatelessHTTPRequestCallbacks,
-): Promise<void> {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    res.status(405).json({
-      jsonrpc: '2.0',
-      error: {
-        code: -32000,
-        message: 'Method not allowed in stateless HTTP mode.',
-      },
-      id: null,
-    });
-    return;
-  }
-
-  let parsedBody: unknown;
-  try {
-    parsedBody = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-  } catch {
-    res.status(400).json({
-      jsonrpc: '2.0',
-      error: {
-        code: -32700,
-        message: 'Parse error: Invalid JSON',
-      },
-      id: null,
-    });
-    return;
-  }
-
-  const { server, cleanup } = callbacks.createRequestServer();
-  const transport = new StreamableHTTPServerTransport({
-    sessionIdGenerator: undefined,
-  });
-
-  let closed = false;
-  const closeRequest = async () => {
-    if (closed) return;
-    closed = true;
-    await transport.close().catch(() => {});
-    await server.close().catch(() => {});
-    await cleanup();
-  };
-
-  transport.onerror = (error) => {
-    callbacks.onError?.(error);
-  };
-
-  res.on('close', () => {
-    void closeRequest();
-  });
-
-  try {
-    await server.connect(transport);
-    await transport.handleRequest(req, res, parsedBody);
-  } catch (error) {
-    if (callbacks.onError && error instanceof Error) {
-      callbacks.onError(error);
-    }
-    await closeRequest();
     if (!res.headersSent) {
       res.status(500).json({
         jsonrpc: '2.0',

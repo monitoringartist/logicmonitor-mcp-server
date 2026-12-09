@@ -3,10 +3,7 @@
  */
 
 import { Express, Request, Response, RequestHandler } from 'express';
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
-import { InMemoryEventStore } from '@modelcontextprotocol/sdk/examples/shared/inMemoryEventStore.js';
-import { CallToolRequestSchema, Tool } from '@modelcontextprotocol/sdk/types.js';
+import { Server, Tool } from '@modelcontextprotocol/server';
 import crypto from 'crypto';
 import { LogicMonitorClient } from '../api/client.js';
 import { LogicMonitorHandlers } from '../api/handlers.js';
@@ -15,11 +12,12 @@ import { ScopeManager } from '../utils/core/scope-manager.js';
 import { isMCPError } from '../utils/core/error-handler.js';
 import { ServerConfig } from '../utils/core/cli-config.js';
 import { createServer, formatToolErrorResult } from './server.js';
-import { handleSSEConnection, handleSSEMessage } from './sse.js';
+import { handleSSEConnection, handleSSEMessage, SSEServerTransport } from './sse.js';
 import {
+  createStatelessHTTPHandler,
   handleHTTPRequest,
-  handleStatelessHTTPRequest,
   HTTPSessionInfo,
+  InMemoryEventStore,
 } from './streamable-http.js';
 import { LoggerFn } from './logger.js';
 
@@ -112,9 +110,9 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
       mcpServers.set(sessionId, { serverInstance: { server, cleanup, startNotificationIntervals }, cleanup });
     }
 
-    server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-      const { name, arguments: args, _meta } = request.params;
-      const progressToken = _meta?.progressToken;
+    server.setRequestHandler('tools/call', async (request, ctx) => {
+      const { name, arguments: args } = request.params;
+      const progressToken = ctx.mcpReq._meta?.progressToken ?? request.params._meta?.progressToken;
 
       try {
         let scopedToolName = name;
@@ -186,14 +184,14 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
         const progressCallback = progressToken !== undefined
           ? async (progress: number, total: number) => {
             try {
-              await server.notification({
+              await ctx.mcpReq.notify({
                 method: 'notifications/progress',
                 params: {
                   progressToken,
                   progress,
                   total,
                 },
-              }, { relatedRequestId: extra.requestId });
+              });
             } catch (err) {
               log('debug', 'Progress notification error', { error: err });
             }
@@ -276,6 +274,25 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
   // Streamable HTTP transport
   if (transportMode !== 'sse-only') {
     const isStateless = appConfig.statelessHttp ?? true;
+    const statelessHandler = isStateless
+      ? createStatelessHTTPHandler({
+        createRequestServer: (ctx) => {
+          const userScope =
+            (ctx.authInfo?.extra?.userScope as string | undefined) ??
+            ctx.authInfo?.scopes?.join(' ') ??
+            'mcp:tools';
+          return createMCPServer(undefined, {
+            userScope,
+            silentCleanup: true,
+          }).server;
+        },
+        onError: (error) => {
+          log('error', 'Error handling stateless MCP HTTP request', {
+            error: error.message,
+          });
+        },
+      })
+      : undefined;
 
     const handleStreamableHttp = async (req: Request, res: Response) => {
       const username = (req.user as any)?.username;
@@ -288,19 +305,13 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
         stateless: isStateless,
       });
 
-      if (isStateless) {
-        await handleStatelessHTTPRequest(req, res, {
-          createRequestServer: () =>
-            createMCPServer(undefined, {
-              userScope: tokenScope || 'mcp:tools',
-              silentCleanup: true,
-            }),
-          onError: (error) => {
-            log('error', 'Error handling stateless MCP HTTP request', {
-              error: error.message,
-              username,
-            });
-          },
+      if (statelessHandler) {
+        const effectiveScope = tokenScope || 'mcp:tools';
+        await statelessHandler.handleRequest(req, res, {
+          token: '',
+          clientId: username || 'anonymous',
+          scopes: ScopeManager.parseScopes(effectiveScope),
+          extra: { userScope: effectiveScope },
         });
         return;
       }

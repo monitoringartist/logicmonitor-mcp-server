@@ -1,4 +1,4 @@
-import { Tool } from '@modelcontextprotocol/sdk/types.js';
+import { Tool } from '@modelcontextprotocol/server';
 import { applyToolParamAliases, normalizeToolArgs } from './param-aliases.js';
 import { getLogicMonitorTools } from './tools/index.js';
 

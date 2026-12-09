@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
-import { Tool } from '@modelcontextprotocol/sdk/types.js';
+import { Tool } from '@modelcontextprotocol/server';
 import { buildCollapsedTools, isWriteOperation, MANAGE_PREFIX } from './collapse.js';
 import { getLogicMonitorTools } from './index.js';
 
@@ -11,7 +11,7 @@ import { getLogicMonitorTools } from './index.js';
 function makeTool(
   name: string,
   readOnly: boolean,
-  properties: Record<string, object> = {},
+  properties: NonNullable<Tool['inputSchema']['properties']> = {},
   required: string[] = [],
 ): Tool {
   return {

@@ -18,7 +18,7 @@
  * per-verb handlers). User-facing errors are raised by the handler, not here.
  */
 
-import { Tool } from '@modelcontextprotocol/sdk/types.js';
+import { Tool } from '@modelcontextprotocol/server';
 
 /** The CRUD operations that can be collapsed by level 1. */
 export type CrudOperation = 'list' | 'get' | 'create' | 'update' | 'delete' | 'import';

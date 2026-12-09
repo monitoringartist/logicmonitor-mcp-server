@@ -11,7 +11,7 @@
  * Canonical names remain the documented/preferred form.
  */
 
-import { Tool } from '@modelcontextprotocol/sdk/types.js';
+import { Tool } from '@modelcontextprotocol/server';
 
 export interface ParamAliasRule {
   /** The canonical parameter name the handler reads. */

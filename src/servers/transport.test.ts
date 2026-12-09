@@ -11,13 +11,11 @@ import { describe, it, expect, jest } from '@jest/globals';
 import express from 'express';
 import http from 'http';
 import { AddressInfo } from 'net';
-import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
-import { InMemoryEventStore } from '@modelcontextprotocol/sdk/examples/shared/inMemoryEventStore.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/server';
+import { Client } from '@modelcontextprotocol/client';
 import { createServer } from './server.js';
-import { handleSSEConnection, handleSSEMessage } from './sse.js';
-import { handleHTTPRequest, HTTPSessionInfo } from './streamable-http.js';
+import { handleSSEConnection, handleSSEMessage, SSEServerTransport } from './sse.js';
+import { handleHTTPRequest, HTTPSessionInfo, InMemoryEventStore } from './streamable-http.js';
 import { MCPError } from '../utils/core/error-handler.js';
 import { LogicMonitorHandlers } from '../api/handlers.js';
 
@@ -534,7 +532,94 @@ describe('MCP Transport & Protocol Fixes', () => {
         });
         expect(denied.status).toBe(200);
         expect(await denied.text()).toContain('insufficient_scope');
-        expect((mockHandlers.handleToolCall as jest.Mock)).toHaveBeenCalledTimes(2);
+
+        // 7. Native 2026-07-28 per-request envelope (server/discover + tools/call) works directly
+        const meta2026 = {
+          'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+          'io.modelcontextprotocol/clientInfo': { name: 'stateless-client', version: '1.0.0' },
+          'io.modelcontextprotocol/clientCapabilities': {},
+        };
+
+        const discover2026 = await fetch(`http://127.0.0.1:${port}/mcp`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json, text/event-stream',
+            'MCP-Protocol-Version': '2026-07-28',
+            'Mcp-Method': 'server/discover',
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            method: 'server/discover',
+            params: {
+              _meta: meta2026,
+            },
+            id: 50,
+          }),
+        });
+        expect(discover2026.status).toBe(200);
+        const discoverText = await discover2026.text();
+        expect(discoverText).toContain('2026-07-28');
+        expect(discoverText).toContain('logicmonitor-mcp-server');
+
+        const call2026 = await fetch(`http://127.0.0.1:${port}/mcp`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json, text/event-stream',
+            'MCP-Protocol-Version': '2026-07-28',
+            'Mcp-Method': 'tools/call',
+            'Mcp-Name': 'search_logs',
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            method: 'tools/call',
+            params: {
+              name: 'search_logs',
+              arguments: { query: 'warn' },
+              _meta: meta2026,
+            },
+            id: 51,
+          }),
+        });
+        expect(call2026.status).toBe(200);
+        expect(await call2026.text()).toContain('\\"events\\":2');
+
+        // 8. Legacy request with newer MCP-Protocol-Version header (without envelope) is gracefully clamped
+        const futureProto = await fetch(`http://127.0.0.1:${port}/mcp`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json, text/event-stream',
+            'MCP-Protocol-Version': '2026-07-28',
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            method: 'tools/call',
+            params: { name: 'search_logs', arguments: { query: 'info' } },
+            id: 5,
+          }),
+        });
+        expect(futureProto.status).toBe(200);
+        expect(await futureProto.text()).toContain('\\"events\\":2');
+
+        // 9. Invalid or older unsupported MCP-Protocol-Version header is still rejected with 400
+        const invalidProto = await fetch(`http://127.0.0.1:${port}/mcp`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json, text/event-stream',
+            'MCP-Protocol-Version': '2020-01-01',
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            method: 'ping',
+            id: 6,
+          }),
+        });
+        expect(invalidProto.status).toBe(400);
+        expect(await invalidProto.text()).toContain('Unsupported protocol version');
+        expect((mockHandlers.handleToolCall as jest.Mock)).toHaveBeenCalledTimes(4);
       } finally {
         await stopExpressApp(server);
       }

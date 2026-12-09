@@ -7,7 +7,7 @@
  * `--enable-experimental-tools` / `MCP_ENABLE_EXPERIMENTAL_TOOLS=true` is set.
  */
 
-import { Tool } from '@modelcontextprotocol/sdk/types.js';
+import { Tool } from '@modelcontextprotocol/server';
 
 export const experimentalTools: Tool[] = [
   {

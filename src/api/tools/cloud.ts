@@ -1,4 +1,4 @@
-import { Tool } from '@modelcontextprotocol/sdk/types.js';
+import { Tool } from '@modelcontextprotocol/server';
 
 export const cloudTools: Tool[] = [
   // Cloud Onboarding - AWS

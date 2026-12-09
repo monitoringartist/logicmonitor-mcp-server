@@ -1,4 +1,4 @@
-import { Tool } from '@modelcontextprotocol/sdk/types.js';
+import { Tool } from '@modelcontextprotocol/server';
 import { paginationSchema, filterSchema, fieldsSchema, clearedSchema } from './common.js';
 
 export const deviceGroupsTools: Tool[] = [

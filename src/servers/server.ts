@@ -5,21 +5,7 @@
  * Following the pattern from @modelcontextprotocol/servers/everything example.
  */
 
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-  ListResourcesRequestSchema,
-  ListResourceTemplatesRequestSchema,
-  ReadResourceRequestSchema,
-  ListPromptsRequestSchema,
-  GetPromptRequestSchema,
-  SetLevelRequestSchema,
-  CompleteRequestSchema,
-  SubscribeRequestSchema,
-  UnsubscribeRequestSchema,
-  Tool,
-} from '@modelcontextprotocol/sdk/types.js';
+import { Server, Tool } from '@modelcontextprotocol/server';
 import { LogicMonitorClient } from '../api/client.js';
 import { LogicMonitorHandlers } from '../api/handlers.js';
 import { listLMResources, listLMResourceTemplates, readLMResource } from '../api/resources.js';
@@ -167,12 +153,12 @@ export function createServer(config: ServerConfig): ServerInstance {
   // ===========================
 
   // Handle tool listing
-  server.setRequestHandler(ListToolsRequestSchema, async () => {
+  server.setRequestHandler('tools/list', async () => {
     return { tools };
   });
 
   // Handle resource listing
-  server.setRequestHandler(ListResourcesRequestSchema, async () => {
+  server.setRequestHandler('resources/list', async () => {
     const resources = listLMResources();
     return {
       resources: resources.map(r => ({
@@ -185,7 +171,7 @@ export function createServer(config: ServerConfig): ServerInstance {
   });
 
   // Handle resource template listing
-  server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => {
+  server.setRequestHandler('resources/templates/list', async () => {
     const resourceTemplates = listLMResourceTemplates();
     return {
       resourceTemplates: resourceTemplates.map(t => ({
@@ -198,13 +184,13 @@ export function createServer(config: ServerConfig): ServerInstance {
   });
 
   // Handle resource read requests
-  server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+  server.setRequestHandler('resources/read', async (request) => {
     const { uri } = request.params;
     return await readLMResource(uri);
   });
 
   // Handle resource subscription requests
-  server.setRequestHandler(SubscribeRequestSchema, async (request) => {
+  server.setRequestHandler('resources/subscribe', async (request) => {
     const { uri } = request.params;
     subscriptions.add(uri);
     console.error(`[LogicMonitor MCP] Subscribed to resource: ${uri}`);
@@ -212,7 +198,7 @@ export function createServer(config: ServerConfig): ServerInstance {
   });
 
   // Handle resource unsubscribe requests
-  server.setRequestHandler(UnsubscribeRequestSchema, async (request) => {
+  server.setRequestHandler('resources/unsubscribe', async (request) => {
     const { uri } = request.params;
     subscriptions.delete(uri);
     console.error(`[LogicMonitor MCP] Unsubscribed from resource: ${uri}`);
@@ -220,7 +206,7 @@ export function createServer(config: ServerConfig): ServerInstance {
   });
 
   // Handle prompt listing
-  server.setRequestHandler(ListPromptsRequestSchema, async () => {
+  server.setRequestHandler('prompts/list', async () => {
     const prompts = listLMPrompts();
     return {
       prompts: prompts.map(p => ({
@@ -232,7 +218,7 @@ export function createServer(config: ServerConfig): ServerInstance {
   });
 
   // Handle get prompt requests
-  server.setRequestHandler(GetPromptRequestSchema, async (request) => {
+  server.setRequestHandler('prompts/get', async (request) => {
     const { name, arguments: args } = request.params;
     const prompt = getLMPrompt(name);
 
@@ -245,7 +231,7 @@ export function createServer(config: ServerConfig): ServerInstance {
   });
 
   // Handle logging/setLevel requests
-  server.setRequestHandler(SetLevelRequestSchema, async (request) => {
+  server.setRequestHandler('logging/setLevel', async (request) => {
     const { level } = request.params;
     // Logging level is typically set at startup, so this is informational
     console.error(`[LogicMonitor MCP] Logging level set to: ${level}`);
@@ -253,7 +239,7 @@ export function createServer(config: ServerConfig): ServerInstance {
   });
 
   // Handle completion requests
-  server.setRequestHandler(CompleteRequestSchema, async (request) => {
+  server.setRequestHandler('completion/complete', async (request) => {
     const { ref, argument } = request.params;
 
     if (!lmHandlers) {
@@ -275,9 +261,9 @@ export function createServer(config: ServerConfig): ServerInstance {
   });
 
   // Handle tool execution requests
-  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-    const { name, arguments: args, _meta } = request.params;
-    const progressToken = _meta?.progressToken;
+  server.setRequestHandler('tools/call', async (request, ctx) => {
+    const { name, arguments: args } = request.params;
+    const progressToken = ctx.mcpReq._meta?.progressToken ?? request.params._meta?.progressToken;
 
     try {
       if (!lmHandlers) {
@@ -288,14 +274,14 @@ export function createServer(config: ServerConfig): ServerInstance {
       const progressCallback = progressToken !== undefined
         ? async (progress: number, total: number) => {
           try {
-            await server.notification({
+            await ctx.mcpReq.notify({
               method: 'notifications/progress',
               params: {
                 progressToken,
                 progress,
                 total,
               },
-            }, { relatedRequestId: extra.requestId });
+            });
           } catch (err) {
             // Silently ignore notification errors
             console.error('[LogicMonitor MCP] Progress notification error:', err);
