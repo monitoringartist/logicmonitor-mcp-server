@@ -696,7 +696,7 @@ export class BaseClient {
    *
    * Flow:
    * 1. GET /santaba/rest/functions/dummy (X-Version: 3, X-CSRF-Token: Fetch) -> pre-login JSESSIONID & CSRF token
-   * 2. POST /santaba/rest/settings/admins/services/signin (falls back to /santaba/rpc/signIn on 404/405)
+   * 2. POST /santaba/rest/setting/admins/services/signin (JSON body; falls back to /santaba/rpc/signIn on 404/405)
    * 3. GET /santaba/rest/functions/dummy with rotated JSESSIONID -> post-login X-CSRF-Token
    */
   protected async signInPortalSession(): Promise<PortalV4Session> {
@@ -730,9 +730,9 @@ export class BaseClient {
       );
     }
 
-    // Step 2: Form-based sign-in (with legacy /santaba/rpc/signIn fallback)
-    const signInForm = new URLSearchParams({
-      keepMeSignedIn: 'false',
+    // Step 2: JSON portal sign-in (with legacy /santaba/rpc/signIn fallback)
+    const signInPayload = JSON.stringify({
+      keepMeSignedIn: false,
       username: this.portalUsername,
       password: this.portalPassword,
     });
@@ -741,22 +741,22 @@ export class BaseClient {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), this.timeout);
     try {
-      signInResponse = await fetch(`${this.baseUrl}/settings/admins/services/signin`, {
+      signInResponse = await fetch(`${this.baseUrl}/setting/admins/services/signin`, {
         method: 'POST',
         headers: {
           'Accept': 'application/json',
-          'Content-Type': 'application/x-www-form-urlencoded',
+          'Content-Type': 'application/json',
           'X-CSRF-Token': pre.csrfToken,
           'X-Version': '3',
           'Cookie': `JSESSIONID=${pre.setJsessionId}`,
         },
-        body: signInForm.toString(),
+        body: signInPayload,
         signal: controller.signal,
       });
 
       if (signInResponse.status === 404 || signInResponse.status === 405) {
         await signInResponse.text().catch(() => '');
-        this.logger?.('debug', 'LM API v4: /settings/admins/services/signin unavailable, falling back to /santaba/rpc/signIn', {
+        this.logger?.('debug', 'LM API v4: /setting/admins/services/signin unavailable, falling back to /santaba/rpc/signIn', {
           status: signInResponse.status,
         });
         const legacyForm = new URLSearchParams({
@@ -779,7 +779,7 @@ export class BaseClient {
       }
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') {
-        throw new Error(`Request timeout after ${this.timeout}ms: POST /settings/admins/services/signin`);
+        throw new Error(`Request timeout after ${this.timeout}ms: POST /setting/admins/services/signin`);
       }
       throw error;
     } finally {
@@ -797,11 +797,33 @@ export class BaseClient {
         signInBody.errmsg ||
         signInResponse.statusText ||
         'Portal sign-in failed';
+      const status = bodyErrorStatus ?? signInResponse.status;
+      const isSsoEnforced = /single sign[- ]?on|\bsso\b|saml/i.test(errorDetail);
+
+      if (isSsoEnforced) {
+        throw new MCPError(
+          `LogicMonitor portal sign-in blocked because Single Sign-On (SSO) is enforced for "${this.portalUsername}" on ${this.company}.logicmonitor.com (HTTP ${status}: ${errorDetail}). Username/password authentication cannot be used when SSO-only login is enforced.`,
+          ErrorCodes.AUTHENTICATION_FAILED,
+          {
+            status,
+            errorCode: signInBody.errorCode,
+            step: 'portal-signin',
+            reason: 'sso_enforced',
+            company: this.company,
+            username: this.portalUsername,
+          },
+          [
+            `Option 1 (recommended for SSO portals): Sign into ${this.portalOrigin} in your browser, copy the JSESSIONID cookie scoped to /santaba (DevTools -> Application/Storage -> Cookies), and set LM_JSESSIONID (or --lm-jsessionid) instead of LM_USERNAME/LM_PASSWORD`,
+            `Option 2 (local service account): In LogicMonitor (Settings -> Single Sign On / user "${this.portalUsername}"), exempt the account from "Restrict Single Sign-On (SSO)", ensure 2FA is disabled for the service account, and complete any pending first-time EULA acceptance in a browser`,
+          ],
+        );
+      }
+
       throw new MCPError(
-        `LogicMonitor portal sign-in failed (HTTP ${bodyErrorStatus ?? signInResponse.status}): ${errorDetail}`,
+        `LogicMonitor portal sign-in failed (HTTP ${status}): ${errorDetail}`,
         ErrorCodes.AUTHENTICATION_FAILED,
         {
-          status: bodyErrorStatus ?? signInResponse.status,
+          status,
           errorCode: signInBody.errorCode,
           step: 'portal-signin',
         },

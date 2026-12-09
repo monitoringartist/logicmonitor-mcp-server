@@ -199,14 +199,18 @@ describe('ExperimentalClient.searchLogs (API v4)', () => {
 
       // Verify Step 2 sign-in request
       const [signInUrl, signInInit] = fetchMock.mock.calls[1];
-      expect(signInUrl).toBe('https://acme.logicmonitor.com/santaba/rest/settings/admins/services/signin');
+      expect(signInUrl).toBe('https://acme.logicmonitor.com/santaba/rest/setting/admins/services/signin');
       expect(signInInit?.method).toBe('POST');
       const signInHeaders = signInInit?.headers as Record<string, string>;
-      expect(signInHeaders['Content-Type']).toBe('application/x-www-form-urlencoded');
+      expect(signInHeaders['Content-Type']).toBe('application/json');
       expect(signInHeaders['X-CSRF-Token']).toBe('PRE-CSRF');
       expect(signInHeaders['Cookie']).toBe('JSESSIONID=PRE-SANTABA-SESSION');
       expect(signInHeaders['Authorization']).toBeUndefined();
-      expect(signInInit?.body).toBe('keepMeSignedIn=false&username=logbot&password=super-secret-password');
+      expect(JSON.parse(signInInit?.body as string)).toEqual({
+        keepMeSignedIn: false,
+        username: 'logbot',
+        password: 'super-secret-password',
+      });
 
       // Verify Step 3 post-login CSRF uses rotated JSESSIONID
       const [, postDummyInit] = fetchMock.mock.calls[2];
@@ -251,6 +255,62 @@ describe('ExperimentalClient.searchLogs (API v4)', () => {
       const [legacyUrl, legacyInit] = fetchMock.mock.calls[2];
       expect(legacyUrl).toBe('https://acme.logicmonitor.com/santaba/rpc/signIn');
       expect(legacyInit?.body).toBe('keepMeSignedIn=false&c=acme&u=logbot&p=wrong-password');
+    });
+
+    it('returns an actionable SSO-enforced error message when portal rejects password login due to SSO', async () => {
+      fetchMock
+        .mockResolvedValueOnce(
+          makeResponse({}, {
+            headers: {
+              'x-csrf-token': 'PRE-CSRF',
+              'set-cookie': 'JSESSIONID=PRE-SESSION; Path=/santaba',
+            },
+          }),
+        )
+        .mockResolvedValueOnce(
+          makeResponse(
+            {
+              errorMessage: 'Restrict Single Sign-on(SSO) only.',
+              errorCode: 1401,
+              errorDetail: null,
+            },
+            { status: 401 },
+          ),
+        );
+
+      const client = new LogicMonitorClient({
+        company: 'acme',
+        bearerToken: 'api-bearer-token',
+        username: 'svc_mcp',
+        password: 'secret-password',
+      });
+
+      let caught: unknown;
+      try {
+        await client.searchLogs({ query: '*' });
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toMatchObject({
+        name: 'MCPError',
+        code: ErrorCodes.AUTHENTICATION_FAILED,
+        details: {
+          status: 401,
+          errorCode: 1401,
+          step: 'portal-signin',
+          reason: 'sso_enforced',
+          company: 'acme',
+          username: 'svc_mcp',
+        },
+      });
+      const mcpErr = caught as MCPError;
+      expect(mcpErr.message).toContain('Single Sign-On (SSO) is enforced');
+      expect(mcpErr.message).toContain('svc_mcp');
+      expect(mcpErr.message).toContain('acme.logicmonitor.com');
+      expect(mcpErr.suggestions?.join(' ')).toContain('LM_JSESSIONID');
+      expect(mcpErr.suggestions?.join(' ')).toContain('Restrict Single Sign-On (SSO)');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
     it('re-authenticates automatically and retries once on HTTP 401 when local credentials are configured', async () => {
