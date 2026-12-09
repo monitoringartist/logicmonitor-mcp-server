@@ -23,6 +23,7 @@ import { buildCollapsedTools, CollapsedToolRoute } from '../api/tools/collapse.j
 import { startPeriodicCleanup } from '../utils/core/token-refresh.js';
 import { configureOAuthStrategy } from '../utils/core/oauth-strategy.js';
 import { getJWTValidator, isJWT } from '../utils/core/jwt-validator.js';
+import { ScopeManager } from '../utils/core/scope-manager.js';
 import { startOAuthCleanup } from '../utils/core/oauth-as.js';
 import { ServerConfig } from '../utils/core/cli-config.js';
 import { createHttpLogger, escapeHtml, LogFormat, LogLevel } from './logger.js';
@@ -96,10 +97,16 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
   const app = express();
   app.disable('x-powered-by');
 
-  const trustProxy = process.env.EXPRESS_TRUST_PROXY;
-  if (trustProxy) {
-    const numeric = Number(trustProxy);
-    app.set('trust proxy', Number.isFinite(numeric) ? numeric : trustProxy === 'true' ? true : trustProxy);
+  const rawTrustProxy = process.env.EXPRESS_TRUST_PROXY?.trim();
+  if (!rawTrustProxy) {
+    app.set('trust proxy', 'loopback, linklocal, uniquelocal');
+  } else if (rawTrustProxy.toLowerCase() === 'false' || rawTrustProxy === '0') {
+    app.set('trust proxy', false);
+  } else if (rawTrustProxy.toLowerCase() === 'true') {
+    app.set('trust proxy', true);
+  } else {
+    const numeric = Number(rawTrustProxy);
+    app.set('trust proxy', Number.isInteger(numeric) && numeric > 0 ? numeric : rawTrustProxy);
   }
 
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -228,6 +235,7 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
   }
 
   const sessionScopes = new Map<string, string>();
+  const defaultAccessScope = ScopeManager.getAvailableScopes().join(' ');
 
   function ensureAuthenticated(req: Request, res: Response, next: NextFunction) {
     const requestId = (req as any).requestId;
@@ -238,12 +246,14 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
         username: 'anonymous',
         displayName: 'Anonymous User',
       };
-      (req as any).tokenScope = 'mcp:tools';
+      (req as any).tokenScope = defaultAccessScope;
       log('debug', 'Unauthenticated access allowed (no auth configured)', undefined, requestId);
       return next();
     }
 
     if (typeof req.isAuthenticated === 'function' && req.isAuthenticated()) {
+      const sessionId = (req.session as any)?.id;
+      (req as any).tokenScope = (sessionId && sessionScopes.get(sessionId)) || defaultAccessScope;
       return next();
     }
 
@@ -257,7 +267,7 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
           username: 'static-token-user',
           displayName: 'Static Token User',
         };
-        (req as any).tokenScope = 'mcp:tools';
+        (req as any).tokenScope = defaultAccessScope;
         log('debug', 'Authenticated via static Bearer token', undefined, requestId);
         return next();
       }

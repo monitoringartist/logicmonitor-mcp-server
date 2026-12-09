@@ -378,6 +378,32 @@ describe('Authentication E2E Tests', () => {
       expect(result.id).toBe('ping-test-1');
       expect(result.result).toEqual({});
     });
+
+    it('should pass scope validation for LM tool calls without authentication', async () => {
+      const response = await makeRequest(server.port, '/mcp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json, text/event-stream',
+          'Mcp-Session-Id': noAuthSessionId,
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          params: {
+            name: 'get_resource',
+            arguments: {},
+          },
+          id: 'tool-scope-test-1',
+        }),
+      });
+      expect(response.status).toBe(200);
+      const result = parseMCPResponse(response.body, response.headers['content-type']);
+      expect(result.jsonrpc).toBe('2.0');
+      expect(result.id).toBe('tool-scope-test-1');
+      const text = result.result?.content?.[0]?.text || '';
+      expect(text).not.toContain('insufficient_scope');
+    });
   });
 
   describe('Scenario 2: Bearer Token Authentication', () => {
@@ -410,7 +436,11 @@ describe('Authentication E2E Tests', () => {
     });
 
     it('should allow access to /healthz without authentication (200)', async () => {
-      const response = await makeRequest(server.port, '/healthz');
+      const response = await makeRequest(server.port, '/healthz', {
+        headers: {
+          'X-Forwarded-For': '203.0.113.10',
+        },
+      });
       expect(response.status).toBe(200);
     });
 
@@ -520,6 +550,33 @@ describe('Authentication E2E Tests', () => {
       expect(result.result).toEqual({});
     });
 
+    it('should pass scope validation for LM tool calls with valid bearer token', async () => {
+      const response = await makeRequest(server.port, '/mcp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json, text/event-stream',
+          'Mcp-Session-Id': bearerSessionId,
+          Authorization: `Bearer ${BEARER_TOKEN}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          params: {
+            name: 'get_resource',
+            arguments: {},
+          },
+          id: 'tool-scope-test-2',
+        }),
+      });
+      expect(response.status).toBe(200);
+      const result = parseMCPResponse(response.body, response.headers['content-type']);
+      expect(result.jsonrpc).toBe('2.0');
+      expect(result.id).toBe('tool-scope-test-2');
+      const text = result.result?.content?.[0]?.text || '';
+      expect(text).not.toContain('insufficient_scope');
+    });
+
     it('should deny ping request without bearer token (401)', async () => {
       const response = await makeRequest(server.port, '/mcp', {
         method: 'POST',
@@ -569,7 +626,11 @@ describe('Authentication E2E Tests', () => {
     });
 
     it('should allow access to /healthz without authentication (200)', async () => {
-      const response = await makeRequest(server.port, '/healthz');
+      const response = await makeRequest(server.port, '/healthz', {
+        headers: {
+          'X-Forwarded-For': '203.0.113.10',
+        },
+      });
       expect(response.status).toBe(200);
     });
 
@@ -648,7 +709,11 @@ describe('Authentication E2E Tests', () => {
     });
 
     it('should allow access to /healthz without authentication (200)', async () => {
-      const response = await makeRequest(server.port, '/healthz');
+      const response = await makeRequest(server.port, '/healthz', {
+        headers: {
+          'X-Forwarded-For': '203.0.113.10',
+        },
+      });
       expect(response.status).toBe(200);
     });
 
