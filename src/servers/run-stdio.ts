@@ -52,7 +52,7 @@ export function runStdio(appConfig: ServerConfig, version: string): void {
     console.error('🧪 Experimental MCP tools enabled (unofficial LogicMonitor APIs; may change or stop working at any time)');
     const hasPortalAuth = Boolean(appConfig.lmJsessionId || (appConfig.lmUsername && appConfig.lmPassword));
     if (!hasPortalAuth) {
-      console.error('⚠️  Note: Experimental log tools (search_logs, translate_log_query) require LM_JSESSIONID or local LM_USERNAME + LM_PASSWORD');
+      console.error('⚠️  Note: Experimental log tools (exp_search_logs, exp_translate_log_query) require LM_JSESSIONID or local LM_USERNAME + LM_PASSWORD');
     } else if (lmClient && appConfig.lmJsessionId && appConfig.lmJsessionIdKeepaliveMinutes > 0) {
       if (lmClient.startJsessionIdKeepalive(appConfig.lmJsessionIdKeepaliveMinutes)) {
         console.error(`🔄 JSESSIONID idle keepalive enabled (pings after ${appConfig.lmJsessionIdKeepaliveMinutes} min of inactivity)`);

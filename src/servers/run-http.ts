@@ -385,7 +385,7 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
     log('warn', 'Experimental MCP tools enabled (unofficial LogicMonitor APIs; may change or stop working at any time)');
     const hasPortalAuth = Boolean(appConfig.lmJsessionId || (appConfig.lmUsername && appConfig.lmPassword));
     if (!hasPortalAuth) {
-      log('warn', 'Experimental log tools (search_logs, translate_log_query) require LM_JSESSIONID or local LM_USERNAME + LM_PASSWORD');
+      log('warn', 'Experimental log tools (exp_search_logs, exp_translate_log_query) require LM_JSESSIONID or local LM_USERNAME + LM_PASSWORD');
     } else if (lmClient && appConfig.lmJsessionId && appConfig.lmJsessionIdKeepaliveMinutes > 0) {
       if (lmClient.startJsessionIdKeepalive(appConfig.lmJsessionIdKeepaliveMinutes)) {
         log('info', 'JSESSIONID idle keepalive enabled', {

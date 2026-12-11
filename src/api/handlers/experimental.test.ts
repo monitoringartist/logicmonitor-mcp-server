@@ -1,6 +1,6 @@
 /**
  * Tests for experimental tools opt-in gating, tool metadata, scopes,
- * and `search_logs` handler dispatch.
+ * and `exp_search_logs` / `exp_translate_log_query` handler dispatch.
  */
 
 import { describe, it, expect, jest } from '@jest/globals';
@@ -22,30 +22,31 @@ describe('Experimental MCP tools', () => {
       const stableAll = getLogicMonitorTools(false);
       const stableReadOnly = getLogicMonitorTools(true);
 
-      expect(stableAll.map(t => t.name)).not.toContain('search_logs');
-      expect(stableReadOnly.map(t => t.name)).not.toContain('search_logs');
-      expect(stableAll.map(t => t.name)).not.toContain('translate_log_query');
-      expect(stableReadOnly.map(t => t.name)).not.toContain('translate_log_query');
+      expect(stableAll.map(t => t.name)).not.toContain('exp_search_logs');
+      expect(stableReadOnly.map(t => t.name)).not.toContain('exp_search_logs');
+      expect(stableAll.map(t => t.name)).not.toContain('exp_translate_log_query');
+      expect(stableReadOnly.map(t => t.name)).not.toContain('exp_translate_log_query');
     });
 
-    it('includes experimental tools when includeExperimental is true', () => {
+    it('includes experimental tools with exp_ prefix when includeExperimental is true', () => {
       const allWithExp = getLogicMonitorTools(false, true);
       const readOnlyWithExp = getLogicMonitorTools(true, true);
 
-      expect(allWithExp.map(t => t.name)).toContain('search_logs');
-      expect(readOnlyWithExp.map(t => t.name)).toContain('search_logs');
-      expect(allWithExp.map(t => t.name)).toContain('translate_log_query');
-      expect(readOnlyWithExp.map(t => t.name)).toContain('translate_log_query');
+      expect(allWithExp.map(t => t.name)).toContain('exp_search_logs');
+      expect(readOnlyWithExp.map(t => t.name)).toContain('exp_search_logs');
+      expect(allWithExp.map(t => t.name)).toContain('exp_translate_log_query');
+      expect(readOnlyWithExp.map(t => t.name)).toContain('exp_translate_log_query');
       expect(getExperimentalToolNames()).toEqual(
-        expect.arrayContaining(['search_logs', 'translate_log_query']),
+        expect.arrayContaining(['exp_search_logs', 'exp_translate_log_query']),
       );
-      expect(isExperimentalTool('search_logs')).toBe(true);
-      expect(isExperimentalTool('translate_log_query')).toBe(true);
+      expect(getExperimentalToolNames().every(name => name.startsWith('exp_'))).toBe(true);
+      expect(isExperimentalTool('exp_search_logs')).toBe(true);
+      expect(isExperimentalTool('exp_translate_log_query')).toBe(true);
       expect(isExperimentalTool('list_resources')).toBe(false);
     });
 
-    it('declares valid schema and read-only annotations on search_logs', () => {
-      const tool = getLogicMonitorTools(false, true).find(t => t.name === 'search_logs');
+    it('declares valid schema and read-only annotations on exp_search_logs without custom auth details', () => {
+      const tool = getLogicMonitorTools(false, true).find(t => t.name === 'exp_search_logs');
       expect(tool).toBeDefined();
       expect(tool?.annotations).toEqual({
         title: '[Experimental] Search logs',
@@ -56,21 +57,20 @@ describe('Experimental MCP tools', () => {
       });
       expect(tool?.inputSchema.additionalProperties).toBe(false);
       expect(tool?.description).toMatch(/EXPERIMENTAL/i);
-      expect(tool?.description).toMatch(/LM_JSESSIONID/);
-      expect(tool?.description).toMatch(/LM_USERNAME/);
+      expect(tool?.description).not.toMatch(/LM_JSESSIONID|LM_USERNAME|LM_PASSWORD|LM_BEARER_TOKEN|portal session/i);
       expect(tool?.description).toMatch(/LogicMonitor Query Language \(LQL\)/);
-      expect(tool?.description).toMatch(/translate_log_query/);
+      expect(tool?.description).toMatch(/exp_translate_log_query/);
       expect(tool?.description).toMatch(/AI-generated/i);
       expect((tool?.inputSchema.properties as any)?.fields?.items?.type).toBe('string');
     });
 
     it('assigns read scope to experimental log tools in ScopeManager', () => {
-      expect(ScopeManager.getToolScopes('search_logs')).toEqual(['mcp:tools', 'lm:read']);
-      expect(ScopeManager.getToolScopes('translate_log_query')).toEqual(['mcp:tools', 'lm:read']);
+      expect(ScopeManager.getToolScopes('exp_search_logs')).toEqual(['mcp:tools', 'lm:read']);
+      expect(ScopeManager.getToolScopes('exp_translate_log_query')).toEqual(['mcp:tools', 'lm:read']);
     });
 
-    it('declares valid schema and read-only annotations on translate_log_query', () => {
-      const tool = getLogicMonitorTools(false, true).find(t => t.name === 'translate_log_query');
+    it('declares valid schema and read-only annotations on exp_translate_log_query without custom auth details', () => {
+      const tool = getLogicMonitorTools(false, true).find(t => t.name === 'exp_translate_log_query');
       expect(tool).toBeDefined();
       expect(tool?.annotations).toEqual({
         title: '[Experimental] Translate English log query',
@@ -82,8 +82,9 @@ describe('Experimental MCP tools', () => {
       expect(tool?.inputSchema.additionalProperties).toBe(false);
       expect(tool?.inputSchema.required).toEqual(['query']);
       expect(tool?.description).toMatch(/EXPERIMENTAL/i);
+      expect(tool?.description).not.toMatch(/LM_JSESSIONID|LM_USERNAME|LM_PASSWORD|LM_BEARER_TOKEN|portal session/i);
       expect(tool?.description).toMatch(/AI-generated/i);
-      expect(tool?.description).toMatch(/search_logs/);
+      expect(tool?.description).toMatch(/exp_search_logs/);
     });
 
     it('redacts jsessionid fields in logger sanitization', () => {
@@ -102,7 +103,7 @@ describe('Experimental MCP tools', () => {
       const handlers = new LogicMonitorHandlers(client);
 
       await expect(
-        handlers.handleToolCall('search_logs', { query: '_partition=default *' }),
+        handlers.handleToolCall('exp_search_logs', { query: '_partition=default *' }),
       ).rejects.toMatchObject({
         name: 'MCPError',
         code: ErrorCodes.INSUFFICIENT_PERMISSIONS,
@@ -110,7 +111,7 @@ describe('Experimental MCP tools', () => {
       expect(client.searchLogs).not.toHaveBeenCalled();
 
       await expect(
-        handlers.handleToolCall('translate_log_query', { query: 'Show error logs' }),
+        handlers.handleToolCall('exp_translate_log_query', { query: 'Show error logs' }),
       ).rejects.toMatchObject({
         name: 'MCPError',
         code: ErrorCodes.INSUFFICIENT_PERMISSIONS,
@@ -118,7 +119,7 @@ describe('Experimental MCP tools', () => {
       expect(client.translateLogQuery).not.toHaveBeenCalled();
     });
 
-    it('dispatches translate_log_query to client.translateLogQuery when enableExperimentalTools is true', async () => {
+    it('dispatches exp_translate_log_query to client.translateLogQuery when enableExperimentalTools is true', async () => {
       const mockResult = {
         notification: {},
         query: '_message ~ "error"',
@@ -131,7 +132,7 @@ describe('Experimental MCP tools', () => {
         readOnly: true,
       });
 
-      const res = await handlers.handleToolCall('translate_log_query', {
+      const res = await handlers.handleToolCall('exp_translate_log_query', {
         query: 'Show error logs',
       });
 
@@ -141,7 +142,7 @@ describe('Experimental MCP tools', () => {
       });
     });
 
-    it('dispatches search_logs to client.searchLogs when enableExperimentalTools is true', async () => {
+    it('dispatches exp_search_logs to client.searchLogs when enableExperimentalTools is true', async () => {
       const mockResult = {
         data: { byId: { logs: {} }, allIds: [] },
         meta: { progress: 1, totalCount: 0, queryId: 'q-1' },
@@ -156,7 +157,7 @@ describe('Experimental MCP tools', () => {
       const progressCb = jest.fn(async () => {});
 
       const res = await handlers.handleToolCall(
-        'search_logs',
+        'exp_search_logs',
         {
           query: '_partition=default error',
           queryType: 'raw',
@@ -190,7 +191,7 @@ describe('Experimental MCP tools', () => {
       });
       const handlers = new LogicMonitorHandlers(client, { enableExperimentalTools: true });
 
-      await expect(handlers.handleToolCall('search_logs', {})).rejects.toMatchObject({
+      await expect(handlers.handleToolCall('exp_search_logs', {})).rejects.toMatchObject({
         code: ErrorCodes.AUTHENTICATION_FAILED,
         message: 'Missing portal auth',
       });
@@ -218,7 +219,7 @@ describe('Experimental MCP tools', () => {
       const handlers = new LogicMonitorHandlers(client, { enableExperimentalTools: true });
 
       try {
-        await handlers.handleToolCall('search_logs', {});
+        await handlers.handleToolCall('exp_search_logs', {});
         throw new Error('Expected error');
       } catch (err) {
         expect(err).toBeInstanceOf(MCPError);
@@ -229,7 +230,7 @@ describe('Experimental MCP tools', () => {
       }
 
       try {
-        await handlers.handleToolCall('translate_log_query', { query: 'weather?' });
+        await handlers.handleToolCall('exp_translate_log_query', { query: 'weather?' });
         throw new Error('Expected error');
       } catch (err) {
         expect(err).toBeInstanceOf(MCPError);
@@ -237,7 +238,7 @@ describe('Experimental MCP tools', () => {
         expect(mcpErr.code).toBe(ErrorCodes.API_REQUEST_FAILED);
         expect(mcpErr.details?.experimental).toBe(true);
         expect(mcpErr.suggestions?.join(' ')).toMatch(/Log Copilot returns HTTP 500/i);
-        expect(mcpErr.suggestions?.join(' ')).toMatch(/search_logs/);
+        expect(mcpErr.suggestions?.join(' ')).toMatch(/exp_search_logs/);
       }
     });
   });

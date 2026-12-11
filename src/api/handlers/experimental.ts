@@ -8,7 +8,7 @@
 import { ToolHandlerMap, ToolHandlerContext } from './shared.js';
 
 export const experimentalToolHandlers: ToolHandlerMap = {
-  'search_logs': async ({ client, args, progressCallback }: ToolHandlerContext): Promise<any> => {
+  'exp_search_logs': async ({ client, args, progressCallback }: ToolHandlerContext): Promise<any> => {
     return await client.searchLogs(
       {
         query: args.query,
@@ -29,7 +29,7 @@ export const experimentalToolHandlers: ToolHandlerMap = {
     );
   },
 
-  'translate_log_query': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+  'exp_translate_log_query': async ({ client, args }: ToolHandlerContext): Promise<any> => {
     return await client.translateLogQuery({
       query: args.query,
     });

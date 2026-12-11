@@ -215,6 +215,8 @@ describe('CLI Configuration Parser', () => {
         expect(config.lmPassword).toBe('local-password');
         expect(config.lmJsessionId).toBe('session-abc-123');
         expect(config.lmJsessionIdKeepaliveMinutes).toBe(10);
+        // Providing experimental auth alone must NOT auto-enable experimental tools
+        expect(config.enableExperimentalTools).toBe(false);
       });
 
       it('should allow disabling JSESSIONID keepalive via env=0', () => {
@@ -742,6 +744,20 @@ describe('CLI Configuration Parser', () => {
       expect(process.exit).toHaveBeenCalledWith(1);
       expect(
         consoleErrors.some(e => e.includes('Both LM_USERNAME (--lm-username) and LM_PASSWORD (--lm-password) must be provided together')),
+      ).toBe(true);
+    });
+
+    it('should refuse to start when experimental tools are enabled without experimental auth', () => {
+      config.enableExperimentalTools = true;
+      config.lmJsessionId = undefined;
+      config.lmUsername = undefined;
+      config.lmPassword = undefined;
+
+      validateConfig(config);
+
+      expect(process.exit).toHaveBeenCalledWith(1);
+      expect(
+        consoleErrors.some(e => e.includes('refusing to start with experimental tools enabled without experimental authentication')),
       ).toBe(true);
     });
 

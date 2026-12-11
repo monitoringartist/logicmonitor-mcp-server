@@ -23,19 +23,19 @@ export interface LogicMonitorConfig {
   bearerToken: string;
   /**
    * Optional local LogicMonitor portal username (non-SSO, non-2FA).
-   * Required only for experimental tools that use internal API v4 (e.g. search_logs)
+   * Required only for experimental tools that use internal API v4 (e.g. exp_search_logs)
    * when `jsessionId` is not provided.
    */
   username?: string;
   /**
    * Optional local LogicMonitor portal password (non-SSO, non-2FA).
-   * Required only for experimental tools that use internal API v4 (e.g. search_logs)
+   * Required only for experimental tools that use internal API v4 (e.g. exp_search_logs)
    * when `jsessionId` is not provided.
    */
   password?: string;
   /**
    * Optional authenticated LogicMonitor portal JSESSIONID cookie value.
-   * Required only for experimental tools that use internal API v4 (e.g. search_logs),
+   * Required only for experimental tools that use internal API v4 (e.g. exp_search_logs),
    * especially for SSO/2FA accounts or when reusing an active browser session.
    */
   jsessionId?: string;
@@ -1277,7 +1277,7 @@ export class BaseClient {
    * Start background idle keepalive for a configured `LM_JSESSIONID`.
    *
    * Uses a self-rescheduling unref'd timer so that:
-   * - If `search_logs` (or another v4 call) was used within `intervalMinutes`,
+   * - If `exp_search_logs` (or another v4 call) was used within `intervalMinutes`,
    *   no keepalive ping is sent and the next check is rescheduled for the
    *   remaining idle window.
    * - If the configured `LM_JSESSIONID` expires (portal restart / absolute cap),

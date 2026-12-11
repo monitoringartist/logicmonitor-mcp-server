@@ -185,16 +185,16 @@ export function convertLMErrorToMCPError(error: LogicMonitorApiError, toolName: 
       code = httpStatus === 400 ? ErrorCodes.INVALID_PARAMETERS : ErrorCodes.API_REQUEST_FAILED;
       suggestions = [
         `"${toolName}" is an experimental tool using an unofficial LogicMonitor internal API v4 endpoint that may have changed or been removed`,
-        'Check your query syntax and parameters (for search_logs, verify LQL syntax and time range)',
+        'Check your query syntax and parameters (for exp_search_logs, verify LQL syntax and time range)',
         'Check the LogicMonitor portal logs UI Network tab to verify if the internal API v4 contract changed',
       ];
     } else if (httpStatus >= 500) {
       code = ErrorCodes.API_REQUEST_FAILED;
-      suggestions = toolName === 'translate_log_query'
+      suggestions = toolName === 'exp_translate_log_query'
         ? [
           'Log Copilot returns HTTP 500 for empty, ambiguous, or off-topic English prompts — try rephrasing as a specific log query',
-          '"translate_log_query" uses an unofficial internal API v4 endpoint that may have changed or be temporarily unavailable',
-          'You can write an LQL query directly and call search_logs instead',
+          '"exp_translate_log_query" uses an unofficial internal API v4 endpoint that may have changed or be temporarily unavailable',
+          'You can write an LQL query directly and call exp_search_logs instead',
         ]
         : [
           `"${toolName}" uses an unofficial internal LogicMonitor API v4 endpoint that may have changed or be experiencing issues`,

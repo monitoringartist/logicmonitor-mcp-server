@@ -418,7 +418,7 @@ describe('MCP Transport & Protocol Fixes', () => {
         endpointPath: '/mcp',
         tools: [
           {
-            name: 'search_logs',
+            name: 'exp_search_logs',
             description: 'Search logs',
             annotations: { readOnlyHint: true },
             inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
@@ -466,7 +466,7 @@ describe('MCP Transport & Protocol Fixes', () => {
         expect(initRes.headers.get('mcp-session-id')).toBeNull();
         expect(await initRes.text()).toContain('LogicMonitor MCP Server');
 
-        // 2. First search_logs call without Mcp-Session-Id succeeds
+        // 2. First exp_search_logs call without Mcp-Session-Id succeeds
         const call1 = await fetch(`http://127.0.0.1:${port}/mcp`, {
           method: 'POST',
           headers: {
@@ -476,7 +476,7 @@ describe('MCP Transport & Protocol Fixes', () => {
           body: JSON.stringify({
             jsonrpc: '2.0',
             method: 'tools/call',
-            params: { name: 'search_logs', arguments: { query: '*' } },
+            params: { name: 'exp_search_logs', arguments: { query: '*' } },
             id: 2,
           }),
         });
@@ -498,7 +498,7 @@ describe('MCP Transport & Protocol Fixes', () => {
         });
         expect(getRes.status).toBe(405);
 
-        // 5. Second search_logs call even WITH a stale Mcp-Session-Id still succeeds
+        // 5. Second exp_search_logs call even WITH a stale Mcp-Session-Id still succeeds
         const call2 = await fetch(`http://127.0.0.1:${port}/mcp`, {
           method: 'POST',
           headers: {
@@ -509,7 +509,7 @@ describe('MCP Transport & Protocol Fixes', () => {
           body: JSON.stringify({
             jsonrpc: '2.0',
             method: 'tools/call',
-            params: { name: 'search_logs', arguments: { query: 'error' } },
+            params: { name: 'exp_search_logs', arguments: { query: 'error' } },
             id: 3,
           }),
         });
@@ -569,13 +569,13 @@ describe('MCP Transport & Protocol Fixes', () => {
             'Accept': 'application/json, text/event-stream',
             'MCP-Protocol-Version': '2026-07-28',
             'Mcp-Method': 'tools/call',
-            'Mcp-Name': 'search_logs',
+            'Mcp-Name': 'exp_search_logs',
           },
           body: JSON.stringify({
             jsonrpc: '2.0',
             method: 'tools/call',
             params: {
-              name: 'search_logs',
+              name: 'exp_search_logs',
               arguments: { query: 'warn' },
               _meta: meta2026,
             },
@@ -596,7 +596,7 @@ describe('MCP Transport & Protocol Fixes', () => {
           body: JSON.stringify({
             jsonrpc: '2.0',
             method: 'tools/call',
-            params: { name: 'search_logs', arguments: { query: 'info' } },
+            params: { name: 'exp_search_logs', arguments: { query: 'info' } },
             id: 5,
           }),
         });

@@ -22,7 +22,7 @@ Model Context Protocol (MCP) server for LogicMonitor - enables AI assistants to 
 ## Features
 
 - **374 MCP Tools** for comprehensive LogicMonitor operations (195 read-only, 179 write) — **100% LogicMonitor API v3 (v246) coverage** (`PUT` endpoints are intentionally omitted where `PATCH` is available to minimize the number of MCP tools)
-- **Optional Experimental Tools** (disabled by default): Opt-in unofficial API v4 log tools (`search_logs` and `translate_log_query`) with dedicated portal session auth and automatic idle keepalive
+- **Optional Experimental Tools** (disabled by default): Opt-in unofficial API v4 log tools (`exp_search_logs` and `exp_translate_log_query`) with dedicated portal session auth and automatic idle keepalive
 - **Unified Server**: Single server implementation supporting all transport modes (STDIO, SSE, HTTP)
 - **Multiple Transport Modes**: STDIO for local use, SSE/HTTP for remote access
 - **Flexible Authentication**: No auth (dev), bearer token, or OAuth/OIDC
@@ -248,7 +248,7 @@ npm start -- --lm-company mycompany --lm-bearer-token "your-token"
 |------|---------------------|---------|-------------|
 | `--enabled-tools <list>` | `MCP_ENABLED_TOOLS` | all | Comma-separated list of enabled tools |
 | `--read-only` | `MCP_READ_ONLY` | `true` | Enable only read-only tools (safer). Set `MCP_READ_ONLY=false` to enable write operations |
-| `--enable-experimental-tools` | `MCP_ENABLE_EXPERIMENTAL_TOOLS` | `false` | Enable experimental MCP tools (e.g. `search_logs`, `translate_log_query`). Experimental tools rely on unofficial/internal LogicMonitor APIs that are **not officially supported by LogicMonitor** and may change or stop working at any time |
+| `--enable-experimental-tools` | `MCP_ENABLE_EXPERIMENTAL_TOOLS` | `false` | Enable experimental MCP tools (`exp_search_logs`, `exp_translate_log_query`). Experimental tools rely on unofficial/internal LogicMonitor APIs that are **not officially supported by LogicMonitor** and may change or stop working at any time. Requires experimental portal auth (`LM_JSESSIONID` or `LM_USERNAME` + `LM_PASSWORD`); the server refuses to start if enabled without it |
 | `--collapse-tools-level-1` | `MCP_COLLAPSE_TOOLS_LEVEL_1` | `false` | Collapse per-verb CRUD tools (`list_`/`get_`/`create_`/`update_`/`delete_`/`import_`) into single `manage_<resource>` tools that take an `operation` parameter. Reduces the advertised tool count so large tool sets are easier for AI agents. Honors read-only mode (write operations are rejected at call time) |
 | `--collapse-tools-level-2` | `MCP_COLLAPSE_TOOLS_LEVEL_2` | `false` | Additionally fold leaf tools (sub-collection reads, data/graph/history endpoints, and actions such as `acknowledge_*`) into the matching parent `manage_<resource>` tool as extra `<verb>_<remainder>` operations, reducing the tool count further. Requires `--collapse-tools-level-1` |
 
@@ -275,12 +275,12 @@ Collapsing reduces the number of advertised tools, which makes large tool sets e
 > [!WARNING]
 > **Experimental Feature Disclaimer:** Experimental MCP tools use unofficial/internal LogicMonitor APIs (such as REST API v4, `X-Version: 4`) that are **not officially supported by LogicMonitor**. They may change at any time or stop working in future LogicMonitor releases. Experimental tools are disabled by default and must be explicitly opted into with `--enable-experimental-tools` or `MCP_ENABLE_EXPERIMENTAL_TOOLS=true`.
 
-LogicMonitor's internal API v4 rejects `Authorization: Bearer` tokens (`LM_BEARER_TOKEN`) and requires a Tomcat portal session (`JSESSIONID` + dynamically fetched `X-CSRF-Token`). The options below are **required only for the experimental log tools (`search_logs`, `translate_log_query`)** — configure **either** `LM_JSESSIONID` **or** local `LM_USERNAME` + `LM_PASSWORD`:
+LogicMonitor's internal API v4 rejects `Authorization: Bearer` tokens (`LM_BEARER_TOKEN`) and requires a Tomcat portal session (`JSESSIONID` + dynamically fetched `X-CSRF-Token`). The options below are **required when enabling the experimental log tools (`exp_search_logs`, `exp_translate_log_query`)** (the server refuses to start if experimental tools are enabled without them) — configure **either** `LM_JSESSIONID` **or** local `LM_USERNAME` + `LM_PASSWORD`:
 
 | Flag | Environment Variable | Description |
 |------|---------------------|-------------|
 | `--lm-jsessionid <id>` | `LM_JSESSIONID` | Authenticated LogicMonitor portal `JSESSIONID` cookie value (scoped to `/santaba`). **Required only for experimental log tools** — use this for SSO/SAML or 2FA/MFA accounts, or to reuse an active browser session |
-| `--lm-jsessionid-keepalive-minutes <minutes>` | `LM_JSESSIONID_KEEPALIVE_MINUTES` | Idle keepalive interval in minutes for `LM_JSESSIONID` (default: `15`; set `0` to disable). Only active when experimental tools and `LM_JSESSIONID` are configured. If `JSESSIONID` was not used within this window, the server sends a lightweight authenticated ping (`GET /santaba/rest/functions/dummy` + `GET /santaba/rest/device/devices?size=1`, without `Authorization`) to reset Tomcat's inactivity timeout; skipped automatically when `search_logs` or `translate_log_query` was used recently |
+| `--lm-jsessionid-keepalive-minutes <minutes>` | `LM_JSESSIONID_KEEPALIVE_MINUTES` | Idle keepalive interval in minutes for `LM_JSESSIONID` (default: `15`; set `0` to disable). Only active when experimental tools and `LM_JSESSIONID` are configured. If `JSESSIONID` was not used within this window, the server sends a lightweight authenticated ping (`GET /santaba/rest/functions/dummy` + `GET /santaba/rest/device/devices?size=1`, without `Authorization`) to reset Tomcat's inactivity timeout; skipped automatically when `exp_search_logs` or `exp_translate_log_query` was used recently |
 | `--lm-username <username>` | `LM_USERNAME` | Local LogicMonitor portal username (non-SSO, non-2FA accounts only). **Required only for experimental log tools** when `LM_JSESSIONID` is not set (must be paired with `LM_PASSWORD`) |
 | `--lm-password <password>` | `LM_PASSWORD` | Local LogicMonitor portal password (non-SSO, non-2FA accounts only). **Required only for experimental log tools** when `LM_JSESSIONID` is not set (must be paired with `LM_USERNAME`) |
 
@@ -469,7 +469,7 @@ npm start
 npm start -- --enabled-tools "list_resources,get_resource,list_alerts,get_alert"
 ```
 
-### Experimental Log Tools (`search_logs` & `translate_log_query`)
+### Experimental Log Tools (`exp_search_logs` & `exp_translate_log_query`)
 
 ```bash
 # Option A: Using an active browser JSESSIONID (SSO/2FA or local users; idle keepalive runs every 15 min)
@@ -961,8 +961,8 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 - **179 write tools** - Require caution (disabled by default with `--read-only`)
 - **374 total official tools** (**100% LogicMonitor API v3 (v246) coverage**; `PUT` endpoints are intentionally omitted where `PATCH` is available to minimize the number of MCP tools)
 - **Experimental tools** (disabled by default; enable via `--enable-experimental-tools` / `MCP_ENABLE_EXPERIMENTAL_TOOLS=true`):
-  - `search_logs` *(read-only, unofficial API v4)* - Search LogicMonitor logs using LogicMonitor Query Language (LQL) (`raw`, `aggregate`, and `graph` queries, sync/async polling, cursor pagination). Requires `LM_JSESSIONID` or local `LM_USERNAME` + `LM_PASSWORD`. Not officially supported by LogicMonitor; may change or stop working at any time.
-  - `translate_log_query` *(read-only, unofficial API v4)* - Translate a plain-English natural-language log query into LQL via Log Copilot (`POST /santaba/rest/log/query/english`), which can then be executed with `search_logs`. Output is AI-generated (may require syntax/semantic review) and ignores time ranges (pass `startAtMS`/`endAtMS` separately to `search_logs`). Requires `LM_JSESSIONID` or local `LM_USERNAME` + `LM_PASSWORD`. Not officially supported by LogicMonitor; may change or stop working at any time.
+  - `exp_search_logs` *(read-only, unofficial API v4)* - Search LogicMonitor logs using LogicMonitor Query Language (LQL) (`raw`, `aggregate`, and `graph` queries, sync/async polling, cursor pagination). Not officially supported by LogicMonitor; may change or stop working at any time.
+  - `exp_translate_log_query` *(read-only, unofficial API v4)* - Translate a plain-English natural-language log query into LQL via Log Copilot (`POST /santaba/rest/log/query/english`), which can then be executed with `exp_search_logs`. Output is AI-generated (may require syntax/semantic review) and ignores time ranges (pass `startAtMS`/`endAtMS` separately to `exp_search_logs`). Not officially supported by LogicMonitor; may change or stop working at any time.
 
 ## Security Considerations
 

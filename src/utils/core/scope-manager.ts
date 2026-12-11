@@ -399,8 +399,8 @@ export const TOOL_SCOPE_REQUIREMENTS: Record<string, string[]> = {
   'get_focus_cost_usage': ['mcp:tools', 'lm:read'],
 
   // Experimental tools (unofficial / internal LogicMonitor APIs)
-  'search_logs': ['mcp:tools', 'lm:read'],
-  'translate_log_query': ['mcp:tools', 'lm:read'],
+  'exp_search_logs': ['mcp:tools', 'lm:read'],
+  'exp_translate_log_query': ['mcp:tools', 'lm:read'],
 };
 
 /**

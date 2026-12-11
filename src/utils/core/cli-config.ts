@@ -170,9 +170,9 @@ export function parseConfig(): ServerConfig {
   const lmBearerToken = process.env.LM_BEARER_TOKEN || getFlag('', '--lm-bearer-token') || '';
 
   // Additional LM portal credentials (required only for experimental log search)
-  const lmUsername = process.env.LM_USERNAME || getFlag('', '--lm-username') || undefined;
+  const lmUsername = process.env.LM_USERNAME?.trim() || getFlag('', '--lm-username')?.trim() || undefined;
   const lmPassword = process.env.LM_PASSWORD || getFlag('', '--lm-password') || undefined;
-  const lmJsessionId = process.env.LM_JSESSIONID || getFlag('', '--lm-jsessionid') || undefined;
+  const lmJsessionId = process.env.LM_JSESSIONID?.trim() || getFlag('', '--lm-jsessionid')?.trim() || undefined;
   const keepaliveRaw =
     process.env.LM_JSESSIONID_KEEPALIVE_MINUTES ??
     getFlag('', '--lm-jsessionid-keepalive-minutes');
@@ -333,8 +333,31 @@ export function validateConfig(config: ServerConfig): void {
   // Local portal username and password must be provided as a pair.
   if (Boolean(config.lmUsername) !== Boolean(config.lmPassword)) {
     console.error('❌ Error: Both LM_USERNAME (--lm-username) and LM_PASSWORD (--lm-password) must be provided together');
-    console.error('   These credentials are only required for experimental log search (when not using LM_JSESSIONID).');
+    console.error('   These credentials are only required for experimental log tools (when not using LM_JSESSIONID).');
     process.exit(1);
+  }
+
+  // Experimental tools can only be enabled when experimental portal auth is configured.
+  if (config.enableExperimentalTools) {
+    const hasExperimentalAuth = Boolean(
+      config.lmJsessionId || (config.lmUsername && config.lmPassword),
+    );
+    if (!hasExperimentalAuth) {
+      console.error('❌ Error: refusing to start with experimental tools enabled without experimental authentication');
+      console.error('');
+      console.error('   Experimental tools (exp_search_logs, exp_translate_log_query) require');
+      console.error('   LogicMonitor portal session authentication to be configured:');
+      console.error('');
+      console.error('   Option 1 (recommended, works with SSO/2FA):');
+      console.error('     export LM_JSESSIONID=your-portal-jsessionid');
+      console.error('');
+      console.error('   Option 2 (local non-SSO, non-2FA user):');
+      console.error('     export LM_USERNAME=your-local-username');
+      console.error('     export LM_PASSWORD=your-local-password');
+      console.error('');
+      console.error('   Or disable experimental tools (MCP_ENABLE_EXPERIMENTAL_TOOLS=false).');
+      process.exit(1);
+    }
   }
 
   // Validate JSESSIONID keepalive interval (0 disables keepalive).
@@ -454,11 +477,13 @@ TOOL CONFIGURATION:
                              Env: MCP_READ_ONLY
 
   --enable-experimental-tools
-                             Enable experimental MCP tools (e.g. search_logs,
-                             translate_log_query). Experimental tools use
+                             Enable experimental MCP tools (exp_search_logs,
+                             exp_translate_log_query). Experimental tools use
                              unofficial/internal LogicMonitor APIs that are not
                              officially supported and may change or stop working
-                             at any time.
+                             at any time. Requires experimental portal auth
+                             (LM_JSESSIONID or LM_USERNAME + LM_PASSWORD); the
+                             server refuses to start if enabled without it.
                              Default: false
                              Env: MCP_ENABLE_EXPERIMENTAL_TOOLS=true
 
@@ -499,7 +524,7 @@ LOGICMONITOR API (REQUIRED):
                              Env: LM_BEARER_TOKEN
 
 EXPERIMENTAL LOG SEARCH AUTHENTICATION (OPTIONAL - ONLY FOR EXPERIMENTAL LOG SEARCH):
-  The experimental log tools (search_logs, translate_log_query) use
+  The experimental log tools (exp_search_logs, exp_translate_log_query) use
   LogicMonitor's internal API v4, which rejects API Bearer tokens. Configure
   EITHER JSESSIONID OR local username + password (not required unless using
   experimental log tools):

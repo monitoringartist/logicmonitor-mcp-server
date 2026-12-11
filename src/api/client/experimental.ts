@@ -302,7 +302,7 @@ export class ExperimentalClient extends BaseClient {
         },
         [
           'This is an experimental tool using an unofficial LogicMonitor API v4 Log Copilot endpoint that may change between releases',
-          'You can write an LQL query directly and execute it with search_logs instead',
+          'You can write an LQL query directly and execute it with exp_search_logs instead',
         ],
       );
     }
