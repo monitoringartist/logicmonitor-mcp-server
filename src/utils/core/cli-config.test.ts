@@ -33,17 +33,25 @@ describe('CLI Configuration Parser', () => {
     // Explicitly delete any LM/MCP related env vars to ensure clean state
     delete process.env.LM_COMPANY;
     delete process.env.LM_BEARER_TOKEN;
+    delete process.env.LM_USERNAME;
+    delete process.env.LM_PASSWORD;
+    delete process.env.LM_JSESSIONID;
+    delete process.env.LM_JSESSIONID_KEEPALIVE_MINUTES;
     delete process.env.MCP_TRANSPORT;
     delete process.env.MCP_ADDRESS;
     delete process.env.MCP_BASE_PATH;
     delete process.env.MCP_ENDPOINT_PATH;
+    delete process.env.MCP_STATELESS_HTTP;
     delete process.env.MCP_DEBUG;
     delete process.env.MCP_LOG_FORMAT;
     delete process.env.MCP_LOG_LEVEL;
     delete process.env.MCP_ENABLED_TOOLS;
     delete process.env.MCP_READ_ONLY;
-    delete process.env.MCP_DISABLE_SEARCH;
+    delete process.env.MCP_ENABLE_EXPERIMENTAL_TOOLS;
+    delete process.env.MCP_COLLAPSE_TOOLS_LEVEL_1;
+    delete process.env.MCP_COLLAPSE_TOOLS_LEVEL_2;
     delete process.env.MCP_BEARER_TOKEN;
+    delete process.env.MCP_ALLOW_UNAUTHENTICATED;
     delete process.env.TLS_CERT_FILE;
     delete process.env.TLS_KEY_FILE;
     delete process.env.OAUTH_PROVIDER;
@@ -93,7 +101,13 @@ describe('CLI Configuration Parser', () => {
         expect(config.logFormat).toBe('human');
         expect(config.logLevel).toBe('info');
         expect(config.readOnly).toBe(true);
-        expect(config.disableSearch).toBe(false);
+        expect(config.enableExperimentalTools).toBe(false);
+        expect(config.collapseToolsLevel1).toBe(false);
+        expect(config.collapseToolsLevel2).toBe(false);
+        expect(config.lmUsername).toBeUndefined();
+        expect(config.lmPassword).toBeUndefined();
+        expect(config.lmJsessionId).toBeUndefined();
+        expect(config.lmJsessionIdKeepaliveMinutes).toBe(15);
       });
 
       it('should have empty LM credentials by default', () => {
@@ -183,11 +197,54 @@ describe('CLI Configuration Parser', () => {
         expect(config.readOnly).toBe(false);
       });
 
-      it('should parse disable-search flag from env', () => {
-        process.env.MCP_DISABLE_SEARCH = 'true';
+      it('should parse enable-experimental-tools flag from env', () => {
+        process.env.MCP_ENABLE_EXPERIMENTAL_TOOLS = 'true';
         const config = parseConfig();
-        
-        expect(config.disableSearch).toBe(true);
+
+        expect(config.enableExperimentalTools).toBe(true);
+      });
+
+      it('should parse experimental log search credentials from env', () => {
+        process.env.LM_USERNAME = 'local-user';
+        process.env.LM_PASSWORD = 'local-password';
+        process.env.LM_JSESSIONID = 'session-abc-123';
+        process.env.LM_JSESSIONID_KEEPALIVE_MINUTES = '10';
+        const config = parseConfig();
+
+        expect(config.lmUsername).toBe('local-user');
+        expect(config.lmPassword).toBe('local-password');
+        expect(config.lmJsessionId).toBe('session-abc-123');
+        expect(config.lmJsessionIdKeepaliveMinutes).toBe(10);
+        // Providing experimental auth alone must NOT auto-enable experimental tools
+        expect(config.enableExperimentalTools).toBe(false);
+      });
+
+      it('should allow disabling JSESSIONID keepalive via env=0', () => {
+        process.env.LM_JSESSIONID_KEEPALIVE_MINUTES = '0';
+        const config = parseConfig();
+
+        expect(config.lmJsessionIdKeepaliveMinutes).toBe(0);
+      });
+
+      it('should parse collapse-tools-level-1 flag from env', () => {
+        process.env.MCP_COLLAPSE_TOOLS_LEVEL_1 = 'true';
+        const config = parseConfig();
+
+        expect(config.collapseToolsLevel1).toBe(true);
+      });
+
+      it('should parse collapse-tools-level-2 flag from env', () => {
+        process.env.MCP_COLLAPSE_TOOLS_LEVEL_2 = 'true';
+        const config = parseConfig();
+
+        expect(config.collapseToolsLevel2).toBe(true);
+      });
+
+      it('should default collapse-tools levels to false', () => {
+        const config = parseConfig();
+
+        expect(config.collapseToolsLevel1).toBe(false);
+        expect(config.collapseToolsLevel2).toBe(false);
       });
 
       it('should parse LM credentials from env', () => {
@@ -204,6 +261,19 @@ describe('CLI Configuration Parser', () => {
         const config = parseConfig();
         
         expect(config.mcpBearerToken).toBe('mcp-token-456');
+      });
+
+      it('should default allowUnauthenticated to false', () => {
+        const config = parseConfig();
+
+        expect(config.allowUnauthenticated).toBe(false);
+      });
+
+      it('should parse allowUnauthenticated from env', () => {
+        process.env.MCP_ALLOW_UNAUTHENTICATED = 'true';
+        const config = parseConfig();
+
+        expect(config.allowUnauthenticated).toBe(true);
       });
     });
 
@@ -286,11 +356,42 @@ describe('CLI Configuration Parser', () => {
         expect(config.readOnly).toBe(true);
       });
 
-      it('should parse disable-search flag from CLI', () => {
-        process.argv = ['node', 'script.js', '--disable-search'];
+      it('should parse enable-experimental-tools flag from CLI', () => {
+        process.argv = ['node', 'script.js', '--enable-experimental-tools'];
         const config = parseConfig();
-        
-        expect(config.disableSearch).toBe(true);
+
+        expect(config.enableExperimentalTools).toBe(true);
+      });
+
+      it('should parse experimental log search credentials from CLI', () => {
+        process.argv = [
+          'node', 'script.js',
+          '--lm-username', 'cli-user',
+          '--lm-password', 'cli-pass',
+          '--lm-jsessionid', 'cli-session',
+          '--lm-jsessionid-keepalive-minutes', '20',
+        ];
+        const config = parseConfig();
+
+        expect(config.lmUsername).toBe('cli-user');
+        expect(config.lmPassword).toBe('cli-pass');
+        expect(config.lmJsessionId).toBe('cli-session');
+        expect(config.lmJsessionIdKeepaliveMinutes).toBe(20);
+      });
+
+      it('should parse collapse-tools-level-1 flag from CLI', () => {
+        process.argv = ['node', 'script.js', '--collapse-tools-level-1'];
+        const config = parseConfig();
+
+        expect(config.collapseToolsLevel1).toBe(true);
+      });
+
+      it('should parse collapse-tools-level-2 flag from CLI', () => {
+        process.argv = ['node', 'script.js', '--collapse-tools-level-1', '--collapse-tools-level-2'];
+        const config = parseConfig();
+
+        expect(config.collapseToolsLevel1).toBe(true);
+        expect(config.collapseToolsLevel2).toBe(true);
       });
 
       it('should parse LM credentials from CLI', () => {
@@ -306,6 +407,27 @@ describe('CLI Configuration Parser', () => {
         const config = parseConfig();
         
         expect(config.mcpBearerToken).toBe('mcp-test-token');
+      });
+
+      it('should parse allowUnauthenticated from CLI flag', () => {
+        process.argv = ['node', 'script.js', '--allow-unauthenticated'];
+        const config = parseConfig();
+
+        expect(config.allowUnauthenticated).toBe(true);
+      });
+
+      it('should default statelessHttp to true and support CLI/env opt-out with env precedence', () => {
+        expect(parseConfig().statelessHttp).toBe(true);
+
+        process.argv = ['node', 'script.js', '--stateful-http'];
+        expect(parseConfig().statelessHttp).toBe(false);
+
+        process.env.MCP_STATELESS_HTTP = 'true';
+        expect(parseConfig().statelessHttp).toBe(true);
+
+        process.argv = ['node', 'script.js', '--stateless-http'];
+        process.env.MCP_STATELESS_HTTP = 'false';
+        expect(parseConfig().statelessHttp).toBe(false);
       });
     });
 
@@ -329,11 +451,27 @@ describe('CLI Configuration Parser', () => {
       it('should prefer env var over CLI flag for LM credentials', () => {
         process.env.LM_COMPANY = 'env-company';
         process.env.LM_BEARER_TOKEN = 'env-token';
-        process.argv = ['node', 'script.js', '--lm-company', 'cli-company', '--lm-bearer-token', 'cli-token'];
+        process.env.LM_USERNAME = 'env-user';
+        process.env.LM_PASSWORD = 'env-pass';
+        process.env.LM_JSESSIONID = 'env-session';
+        process.env.MCP_ENABLE_EXPERIMENTAL_TOOLS = 'false';
+        process.argv = [
+          'node', 'script.js',
+          '--lm-company', 'cli-company',
+          '--lm-bearer-token', 'cli-token',
+          '--lm-username', 'cli-user',
+          '--lm-password', 'cli-pass',
+          '--lm-jsessionid', 'cli-session',
+          '--enable-experimental-tools',
+        ];
         const config = parseConfig();
         
         expect(config.lmCompany).toBe('env-company');
         expect(config.lmBearerToken).toBe('env-token');
+        expect(config.lmUsername).toBe('env-user');
+        expect(config.lmPassword).toBe('env-pass');
+        expect(config.lmJsessionId).toBe('env-session');
+        expect(config.enableExperimentalTools).toBe(false);
       });
 
       it('should prefer env var over CLI flag for log format', () => {
@@ -553,14 +691,105 @@ describe('CLI Configuration Parser', () => {
         logFormat: 'human',
         logLevel: 'info',
         readOnly: true,
-        disableSearch: false,
+        enableExperimentalTools: false,
+        collapseToolsLevel1: false,
+        collapseToolsLevel2: false,
         lmCompany: 'testcompany',
         lmBearerToken: 'test-token',
+        lmJsessionIdKeepaliveMinutes: 15,
+        allowUnauthenticated: false,
       };
     });
 
     it('should pass validation with valid config', () => {
       expect(() => validateConfig(config)).not.toThrow();
+    });
+
+    it('should pass validation when both collapse levels are enabled', () => {
+      config.collapseToolsLevel1 = true;
+      config.collapseToolsLevel2 = true;
+
+      expect(() => validateConfig(config)).not.toThrow();
+      expect(process.exit).not.toHaveBeenCalled();
+    });
+
+    it('should fail validation when level 2 is enabled without level 1', () => {
+      config.collapseToolsLevel1 = false;
+      config.collapseToolsLevel2 = true;
+
+      validateConfig(config);
+
+      expect(process.exit).toHaveBeenCalledWith(1);
+      expect(
+        consoleErrors.some(e => e.includes('--collapse-tools-level-2 requires --collapse-tools-level-1')),
+      ).toBe(true);
+    });
+
+    it('should fail validation when LM_USERNAME is provided without LM_PASSWORD', () => {
+      config.lmUsername = 'local-user';
+
+      validateConfig(config);
+
+      expect(process.exit).toHaveBeenCalledWith(1);
+      expect(
+        consoleErrors.some(e => e.includes('Both LM_USERNAME (--lm-username) and LM_PASSWORD (--lm-password) must be provided together')),
+      ).toBe(true);
+    });
+
+    it('should fail validation when LM_PASSWORD is provided without LM_USERNAME', () => {
+      config.lmPassword = 'local-password';
+
+      validateConfig(config);
+
+      expect(process.exit).toHaveBeenCalledWith(1);
+      expect(
+        consoleErrors.some(e => e.includes('Both LM_USERNAME (--lm-username) and LM_PASSWORD (--lm-password) must be provided together')),
+      ).toBe(true);
+    });
+
+    it('should refuse to start when experimental tools are enabled without experimental auth', () => {
+      config.enableExperimentalTools = true;
+      config.lmJsessionId = undefined;
+      config.lmUsername = undefined;
+      config.lmPassword = undefined;
+
+      validateConfig(config);
+
+      expect(process.exit).toHaveBeenCalledWith(1);
+      expect(
+        consoleErrors.some(e => e.includes('refusing to start with experimental tools enabled without experimental authentication')),
+      ).toBe(true);
+    });
+
+    it('should pass validation when experimental tools are enabled with JSESSIONID or username+password', () => {
+      config.enableExperimentalTools = true;
+      config.lmJsessionId = 'session-123';
+      validateConfig(config);
+      expect(process.exit).not.toHaveBeenCalled();
+
+      config.lmJsessionId = undefined;
+      config.lmUsername = 'local-user';
+      config.lmPassword = 'local-password';
+      validateConfig(config);
+      expect(process.exit).not.toHaveBeenCalled();
+    });
+
+    it('should fail validation when LM_JSESSIONID_KEEPALIVE_MINUTES is negative or NaN', () => {
+      config.lmJsessionIdKeepaliveMinutes = -5;
+      validateConfig(config);
+      expect(process.exit).toHaveBeenCalledWith(1);
+      expect(
+        consoleErrors.some(e => e.includes('Invalid LM_JSESSIONID_KEEPALIVE_MINUTES')),
+      ).toBe(true);
+    });
+
+    it('should fail validation when LM_COMPANY is not a valid subdomain label', () => {
+      config.lmCompany = 'evil.example.com/path';
+
+      validateConfig(config);
+
+      expect(process.exit).toHaveBeenCalledWith(1);
+      expect(consoleErrors.some(e => e.includes('Invalid LM_COMPANY subdomain'))).toBe(true);
     });
 
     it('should fail validation when LM company is missing', () => {
@@ -609,9 +838,73 @@ describe('CLI Configuration Parser', () => {
     });
 
     it('should validate all transport types', () => {
+      // Opt in to unauthenticated so the network-auth gate doesn't interfere here.
+      config.allowUnauthenticated = true;
       ['stdio', 'sse', 'streamable-http'].forEach(transport => {
         config.transport = transport as any;
         expect(() => validateConfig(config)).not.toThrow();
+      });
+    });
+
+    describe('network transport authentication gate', () => {
+      it('should fail closed for sse without auth or opt-in', () => {
+        config.transport = 'sse';
+
+        validateConfig(config);
+
+        expect(process.exit).toHaveBeenCalledWith(1);
+        expect(consoleErrors.some(e => e.includes('without authentication'))).toBe(true);
+        expect(consoleErrors.some(e => e.includes('MCP_ALLOW_UNAUTHENTICATED=true'))).toBe(true);
+      });
+
+      it('should fail closed for streamable-http without auth or opt-in', () => {
+        config.transport = 'streamable-http';
+
+        validateConfig(config);
+
+        expect(process.exit).toHaveBeenCalledWith(1);
+      });
+
+      it('should allow stdio without auth or opt-in', () => {
+        config.transport = 'stdio';
+
+        validateConfig(config);
+
+        expect(process.exit).not.toHaveBeenCalled();
+      });
+
+      it('should allow a network transport with a static bearer token', () => {
+        config.transport = 'sse';
+        config.mcpBearerToken = 'secret';
+
+        validateConfig(config);
+
+        expect(process.exit).not.toHaveBeenCalled();
+      });
+
+      it('should allow a network transport with OAuth configured', () => {
+        config.transport = 'streamable-http';
+        config.oauth = {
+          provider: 'github',
+          clientId: 'id',
+          clientSecret: 'secret',
+          callbackUrl: 'http://localhost:3000/auth/callback',
+          sessionSecret: 'session',
+          tokenRefreshEnabled: true,
+        };
+
+        validateConfig(config);
+
+        expect(process.exit).not.toHaveBeenCalled();
+      });
+
+      it('should allow a network transport with explicit unauthenticated opt-in', () => {
+        config.transport = 'sse';
+        config.allowUnauthenticated = true;
+
+        validateConfig(config);
+
+        expect(process.exit).not.toHaveBeenCalled();
       });
     });
 
@@ -642,9 +935,13 @@ describe('CLI Configuration Parser', () => {
         logFormat: 'human',
         logLevel: 'info',
         readOnly: true,
-        disableSearch: false,
+        enableExperimentalTools: false,
+        collapseToolsLevel1: false,
+        collapseToolsLevel2: false,
         lmCompany: 'testcompany',
         lmBearerToken: 'test-token',
+        lmJsessionIdKeepaliveMinutes: 15,
+        allowUnauthenticated: false,
       };
     });
 
@@ -716,12 +1013,35 @@ describe('CLI Configuration Parser', () => {
       expect(consoleOutput.some(o => o.includes('Mode: read-write'))).toBe(true);
     });
 
-    it('should show search disabled status', () => {
-      config.disableSearch = true;
-      
+    it('should show experimental tools status and never leak portal secrets', () => {
+      config.enableExperimentalTools = true;
+      config.lmUsername = 'local-user';
+      config.lmPassword = 'super-secret-password-value';
+      config.lmJsessionId = 'super-secret-jsessionid-value';
+
       displayConfig(config);
-      
-      expect(consoleOutput.some(o => o.includes('Search: disabled'))).toBe(true);
+
+      const output = consoleOutput.join('\n');
+      expect(output).toContain('Experimental Tools: enabled');
+      expect(output).not.toContain('super-secret-password-value');
+      expect(output).not.toContain('super-secret-jsessionid-value');
+    });
+
+    it('should show collapse tools level 1 status', () => {
+      config.collapseToolsLevel1 = true;
+
+      displayConfig(config);
+
+      expect(consoleOutput.some(o => o.includes('Collapse Tools: level 1'))).toBe(true);
+    });
+
+    it('should show collapse tools level 2 status', () => {
+      config.collapseToolsLevel1 = true;
+      config.collapseToolsLevel2 = true;
+
+      displayConfig(config);
+
+      expect(consoleOutput.some(o => o.includes('Collapse Tools: level 1 + level 2'))).toBe(true);
     });
 
     it('should show enabled tools when configured', () => {
@@ -791,6 +1111,10 @@ describe('CLI Configuration Parser', () => {
       expect(output).toContain('TOOL CONFIGURATION');
       expect(output).toContain('--enabled-tools');
       expect(output).toContain('--read-only');
+      expect(output).toContain('--enable-experimental-tools');
+      expect(output).toContain('MCP_ENABLE_EXPERIMENTAL_TOOLS');
+      expect(output).toContain('--collapse-tools-level-1');
+      expect(output).toContain('--collapse-tools-level-2');
     });
 
     it('should include LogicMonitor API options', () => {
@@ -800,6 +1124,11 @@ describe('CLI Configuration Parser', () => {
       expect(output).toContain('LOGICMONITOR API');
       expect(output).toContain('--lm-company');
       expect(output).toContain('--lm-bearer-token');
+      expect(output).toContain('--lm-jsessionid');
+      expect(output).toContain('--lm-jsessionid-keepalive-minutes');
+      expect(output).toContain('--lm-username');
+      expect(output).toContain('--lm-password');
+      expect(output).toContain('ONLY FOR EXPERIMENTAL LOG SEARCH');
     });
 
     it('should include examples', () => {

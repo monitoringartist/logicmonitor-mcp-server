@@ -529,6 +529,10 @@ describe('Resource Validator', () => {
       );
       expect(tokenResult.valid).toBe(false);
     });
+
+    it('returns empty list for non-string, non-array resource inputs', () => {
+      expect(normalizeResources(12345 as any)).toEqual([]);
+    });
   });
 });
 

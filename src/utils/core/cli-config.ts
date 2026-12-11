@@ -5,12 +5,18 @@
  * Environment variables take precedence over CLI flags
  */
 
+import { isValidLmCompany } from '../../api/client/base-client.js';
+
 export interface ServerConfig {
   // Transport options
   transport: 'stdio' | 'sse' | 'streamable-http';
   address: string;
   basePath?: string;
   endpointPath: string;
+  // Run Streamable HTTP transport in stateless mode (no Mcp-Session-Id tracking;
+  // fresh transport per request). Default true; set MCP_STATELESS_HTTP=false or
+  // pass --stateful-http to opt into stateful Mcp-Session-Id sessions.
+  statelessHttp?: boolean;
 
   // TLS configuration (for streamable-http transport only)
   tlsCertFile?: string;
@@ -24,14 +30,41 @@ export interface ServerConfig {
   // Tool configuration
   enabledTools?: string[];
   readOnly: boolean;
-  disableSearch: boolean;
+
+  // Enable experimental MCP tools that rely on unofficial/internal LogicMonitor
+  // APIs. These tools are not officially supported by LogicMonitor and may change
+  // or stop working at any time. Default false.
+  enableExperimentalTools: boolean;
+
+  // Collapse per-verb CRUD tools (list/get/create/update/delete/import) into
+  // single `manage_<resource>` tools with an `operation` parameter. Reduces the
+  // advertised tool count for AI agents. Default false (no behavior change).
+  collapseToolsLevel1: boolean;
+
+  // Additionally fold leaf tools (sub-collection reads, data/graph/history
+  // endpoints, and actions) into the matching parent `manage_<resource>` tool as
+  // extra operations. Only valid when collapseToolsLevel1 is true. Default false.
+  collapseToolsLevel2: boolean;
 
   // LM credentials
   lmCompany: string;
   lmBearerToken: string;
 
+  // Additional LM portal credentials (required ONLY for experimental log search,
+  // which uses internal API v4 and cannot authenticate with LM_BEARER_TOKEN)
+  lmUsername?: string;
+  lmPassword?: string;
+  lmJsessionId?: string;
+  // Idle keepalive interval in minutes for LM_JSESSIONID (0 disables keepalive; default: 15)
+  lmJsessionIdKeepaliveMinutes: number;
+
   // MCP Server authentication
   mcpBearerToken?: string; // Optional static bearer token for MCP server authentication
+
+  // Explicit opt-in to run network transports (sse/streamable-http) without any
+  // authentication. Required because the tools can perform destructive operations
+  // (delete devices, alert rules, etc.) and must not be exposed unauthenticated by accident.
+  allowUnauthenticated: boolean;
 
   // OAuth/OIDC configuration (for remote servers)
   oauth?: OAuthConfig;
@@ -99,6 +132,12 @@ export function parseConfig(): ServerConfig {
   const address = process.env.MCP_ADDRESS || getFlag('', '--address') || 'localhost:3000';
   const basePath = process.env.MCP_BASE_PATH || getFlag('', '--base-path');
   const endpointPath = process.env.MCP_ENDPOINT_PATH || getFlag('', '--endpoint-path') || '/mcp';
+  const statelessHttp =
+    process.env.MCP_STATELESS_HTTP === 'false'
+      ? false
+      : process.env.MCP_STATELESS_HTTP === 'true'
+        ? true
+        : !hasFlag('', '--stateful-http');
 
   // TLS configuration (env takes precedence)
   const tlsCertFile = process.env.MCP_TLS_CERT_FILE || getFlag('', '--server.tls-cert-file');
@@ -119,16 +158,38 @@ export function parseConfig(): ServerConfig {
 
   // Tool configuration (env takes precedence)
   const enabledToolsStr = process.env.MCP_ENABLED_TOOLS || getFlag('', '--enabled-tools');
-  const enabledTools = enabledToolsStr ? enabledToolsStr.split(',').map(t => t.trim()) : undefined;
+  const enabledTools = enabledToolsStr
+    ? enabledToolsStr.split(',').map(t => t.trim()).filter(Boolean)
+    : undefined;
   const readOnly = process.env.MCP_READ_ONLY === 'false' ? false : (process.env.MCP_READ_ONLY === 'true' || hasFlag('', '--read-only') || true);
-  const disableSearch = process.env.MCP_DISABLE_SEARCH === 'true' || hasFlag('', '--disable-search');
+  const enableExperimentalTools =
+    process.env.MCP_ENABLE_EXPERIMENTAL_TOOLS === 'false'
+      ? false
+      : (process.env.MCP_ENABLE_EXPERIMENTAL_TOOLS === 'true' || hasFlag('', '--enable-experimental-tools'));
+  const collapseToolsLevel1 = process.env.MCP_COLLAPSE_TOOLS_LEVEL_1 === 'true' || hasFlag('', '--collapse-tools-level-1');
+  const collapseToolsLevel2 = process.env.MCP_COLLAPSE_TOOLS_LEVEL_2 === 'true' || hasFlag('', '--collapse-tools-level-2');
 
   // LM credentials (env takes precedence over flags)
   const lmCompany = process.env.LM_COMPANY || getFlag('', '--lm-company') || '';
   const lmBearerToken = process.env.LM_BEARER_TOKEN || getFlag('', '--lm-bearer-token') || '';
 
+  // Additional LM portal credentials (required only for experimental log search)
+  const lmUsername = process.env.LM_USERNAME?.trim() || getFlag('', '--lm-username')?.trim() || undefined;
+  const lmPassword = process.env.LM_PASSWORD || getFlag('', '--lm-password') || undefined;
+  const lmJsessionId = process.env.LM_JSESSIONID?.trim() || getFlag('', '--lm-jsessionid')?.trim() || undefined;
+  const keepaliveRaw =
+    process.env.LM_JSESSIONID_KEEPALIVE_MINUTES ??
+    getFlag('', '--lm-jsessionid-keepalive-minutes');
+  const lmJsessionIdKeepaliveMinutes =
+    keepaliveRaw !== undefined && keepaliveRaw.trim() !== ''
+      ? Number(keepaliveRaw)
+      : 15;
+
   // MCP Server authentication (static bearer token)
   const mcpBearerToken = process.env.MCP_BEARER_TOKEN || getFlag('', '--mcp-bearer-token') || undefined;
+
+  // Explicit opt-in to allow unauthenticated network access
+  const allowUnauthenticated = process.env.MCP_ALLOW_UNAUTHENTICATED === 'true' || hasFlag('', '--allow-unauthenticated');
 
   // OAuth configuration (optional, for remote servers)
   const oauth = parseOAuthConfig(address);
@@ -138,6 +199,7 @@ export function parseConfig(): ServerConfig {
     address,
     basePath,
     endpointPath,
+    statelessHttp,
     tlsCertFile,
     tlsKeyFile,
     debug,
@@ -145,10 +207,17 @@ export function parseConfig(): ServerConfig {
     logLevel,
     enabledTools,
     readOnly,
-    disableSearch,
+    enableExperimentalTools,
+    collapseToolsLevel1,
+    collapseToolsLevel2,
     lmCompany,
     lmBearerToken,
+    lmUsername,
+    lmPassword,
+    lmJsessionId,
+    lmJsessionIdKeepaliveMinutes,
     mcpBearerToken,
+    allowUnauthenticated,
     oauth,
   };
 }
@@ -217,10 +286,37 @@ export function validateConfig(config: ServerConfig): void {
     process.exit(1);
   }
 
+  if (!isValidLmCompany(config.lmCompany)) {
+    console.error(`❌ Error: Invalid LM_COMPANY subdomain '${config.lmCompany}'`);
+    console.error('   Must be a single subdomain label (letters, digits, and hyphens only; e.g. "mycompany", not a full URL).');
+    process.exit(1);
+  }
+
   if (!['stdio', 'sse', 'streamable-http'].includes(config.transport)) {
     console.error(`❌ Error: Invalid transport '${config.transport}'`);
     console.error('   Valid options: stdio, sse, streamable-http');
     process.exit(1);
+  }
+
+  // Network transports must not run unauthenticated unless explicitly opted in.
+  // These tools can perform destructive operations, so we fail closed by default.
+  if (config.transport !== 'stdio') {
+    const hasAuthentication = !!(config.oauth || config.mcpBearerToken);
+    if (!hasAuthentication && !config.allowUnauthenticated) {
+      console.error('❌ Error: refusing to start a network transport without authentication');
+      console.error('');
+      console.error(`   The '${config.transport}' transport exposes tools that can modify and delete`);
+      console.error('   LogicMonitor resources. Running without authentication is disabled by default.');
+      console.error('');
+      console.error('   Configure authentication (recommended):');
+      console.error('     export MCP_BEARER_TOKEN=your-secret-token-here');
+      console.error('   or set up OAuth/OIDC (OAUTH_PROVIDER, OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET).');
+      console.error('');
+      console.error('   To intentionally run WITHOUT authentication (not recommended), opt in:');
+      console.error('     export MCP_ALLOW_UNAUTHENTICATED=true');
+      console.error('');
+      process.exit(1);
+    }
   }
 
   if (!['json', 'human'].includes(config.logFormat)) {
@@ -232,6 +328,52 @@ export function validateConfig(config: ServerConfig): void {
   if (!['debug', 'info', 'warn', 'error'].includes(config.logLevel)) {
     console.error(`❌ Error: Invalid log level '${config.logLevel}'`);
     console.error('   Valid options: debug, info, warn, error');
+    process.exit(1);
+  }
+
+  // Level-2 collapsing is additive on top of level 1 and is meaningless on its own.
+  if (config.collapseToolsLevel2 && !config.collapseToolsLevel1) {
+    console.error('❌ Error: --collapse-tools-level-2 requires --collapse-tools-level-1');
+    console.error('   Enable level 1 as well:');
+    console.error('     --collapse-tools-level-1 --collapse-tools-level-2');
+    console.error('   or set MCP_COLLAPSE_TOOLS_LEVEL_1=true and MCP_COLLAPSE_TOOLS_LEVEL_2=true');
+    process.exit(1);
+  }
+
+  // Local portal username and password must be provided as a pair.
+  if (Boolean(config.lmUsername) !== Boolean(config.lmPassword)) {
+    console.error('❌ Error: Both LM_USERNAME (--lm-username) and LM_PASSWORD (--lm-password) must be provided together');
+    console.error('   These credentials are only required for experimental log tools (when not using LM_JSESSIONID).');
+    process.exit(1);
+  }
+
+  // Experimental tools can only be enabled when experimental portal auth is configured.
+  if (config.enableExperimentalTools) {
+    const hasExperimentalAuth = Boolean(
+      config.lmJsessionId || (config.lmUsername && config.lmPassword),
+    );
+    if (!hasExperimentalAuth) {
+      console.error('❌ Error: refusing to start with experimental tools enabled without experimental authentication');
+      console.error('');
+      console.error('   Experimental tools (exp_search_logs, exp_translate_log_query) require');
+      console.error('   LogicMonitor portal session authentication to be configured:');
+      console.error('');
+      console.error('   Option 1 (recommended, works with SSO/2FA):');
+      console.error('     export LM_JSESSIONID=your-portal-jsessionid');
+      console.error('');
+      console.error('   Option 2 (local non-SSO, non-2FA user):');
+      console.error('     export LM_USERNAME=your-local-username');
+      console.error('     export LM_PASSWORD=your-local-password');
+      console.error('');
+      console.error('   Or disable experimental tools (MCP_ENABLE_EXPERIMENTAL_TOOLS=false).');
+      process.exit(1);
+    }
+  }
+
+  // Validate JSESSIONID keepalive interval (0 disables keepalive).
+  if (!Number.isFinite(config.lmJsessionIdKeepaliveMinutes) || config.lmJsessionIdKeepaliveMinutes < 0) {
+    console.error(`❌ Error: Invalid LM_JSESSIONID_KEEPALIVE_MINUTES value '${config.lmJsessionIdKeepaliveMinutes}'`);
+    console.error('   Must be a non-negative number of minutes (default: 15, set 0 to disable).');
     process.exit(1);
   }
 }
@@ -249,7 +391,9 @@ export function displayConfig(config: ServerConfig): void {
       debug: config.debug,
       logLevel: config.logLevel,
       readOnly: config.readOnly,
-      disableSearch: config.disableSearch,
+      enableExperimentalTools: config.enableExperimentalTools,
+      collapseToolsLevel1: config.collapseToolsLevel1,
+      collapseToolsLevel2: config.collapseToolsLevel2,
       enabledTools: config.enabledTools?.length || 'all',
     }));
   } else {
@@ -266,9 +410,11 @@ export function displayConfig(config: ServerConfig): void {
     console.log(`${emoji ? '📊 ' : ''}Log Level: ${config.logLevel}`);
     console.log(`${emoji ? '🏢 ' : ''}LM Account: ${config.lmCompany}`);
     console.log(`${emoji ? '🔒 ' : ''}Mode: ${config.readOnly ? 'read-only' : 'read-write'}`);
-    if (config.disableSearch) {
-      console.log(`${emoji ? '🚫 ' : ''}Search: disabled`);
-    }
+    console.log(`${emoji ? '🧪 ' : ''}Experimental Tools: ${config.enableExperimentalTools ? 'enabled' : 'disabled'}`);
+    const collapseStatus = config.collapseToolsLevel1
+      ? `level 1${config.collapseToolsLevel2 ? ' + level 2' : ''}`
+      : 'disabled';
+    console.log(`${emoji ? '🧰 ' : ''}Collapse Tools: ${collapseStatus}`);
     if (config.enabledTools) {
       console.log(`${emoji ? '🛠️  ' : ''}Enabled Tools: ${config.enabledTools.join(', ')}`);
     }
@@ -298,6 +444,16 @@ TRANSPORT OPTIONS:
                              Default: /mcp
                              Env: MCP_ENDPOINT_PATH
 
+  --stateless-http           Run Streamable HTTP transport in stateless mode
+                             (no Mcp-Session-Id tracking; fresh transport per
+                             request). Prevents 404 Session not found errors in
+                             multi-replica deployments or with clients that
+                             close sessions between tool calls.
+                             Default: true
+                             To enable stateful sessions: --stateful-http or
+                             MCP_STATELESS_HTTP=false
+                             Env: MCP_STATELESS_HTTP
+
 TLS CONFIGURATION (streamable-http transport only):
   --server.tls-cert-file <path>  Path to TLS certificate file for HTTPS
                              If configured with tls-key-file, server uses HTTPS
@@ -321,7 +477,10 @@ DEBUG AND LOGGING:
                              Env: MCP_LOG_LEVEL
 
 TOOL CONFIGURATION:
-  --enabled-tools <list>     Comma-separated list of enabled tools
+  --enabled-tools <list>     Comma-separated list of enabled tools. Supports
+                             the @readonly preset to include all read-only tools
+                             (e.g. --enabled-tools "@readonly,execute_diagnosticsource"
+                             with MCP_READ_ONLY=false).
                              Default: all tools enabled
                              Env: MCP_ENABLED_TOOLS
 
@@ -330,8 +489,42 @@ TOOL CONFIGURATION:
                              To enable write operations: MCP_READ_ONLY=false
                              Env: MCP_READ_ONLY
 
-  --disable-search           Disable search tools
-                             Env: MCP_DISABLE_SEARCH=true
+  --enable-experimental-tools
+                             Enable experimental MCP tools (exp_search_logs,
+                             exp_translate_log_query). Experimental tools use
+                             unofficial/internal LogicMonitor APIs that are not
+                             officially supported and may change or stop working
+                             at any time. Requires experimental portal auth
+                             (LM_JSESSIONID or LM_USERNAME + LM_PASSWORD); the
+                             server refuses to start if enabled without it.
+                             Default: false
+                             Env: MCP_ENABLE_EXPERIMENTAL_TOOLS=true
+
+  --collapse-tools-level-1   Collapse per-verb CRUD tools (list/get/create/
+                             update/delete/import) into single manage_<resource>
+                             tools with an "operation" parameter. Reduces the
+                             advertised tool count for AI agents.
+                             Default: false
+                             Env: MCP_COLLAPSE_TOOLS_LEVEL_1
+
+  --collapse-tools-level-2   Additionally fold leaf tools (sub-collection reads,
+                             data/graph/history endpoints, and actions) into the
+                             matching parent manage_<resource> tool as extra
+                             operations. Requires --collapse-tools-level-1.
+                             Default: false
+                             Env: MCP_COLLAPSE_TOOLS_LEVEL_2
+
+AUTHENTICATION (sse/streamable-http transports):
+  --mcp-bearer-token <token> Static bearer token required for MCP requests
+                             Env: MCP_BEARER_TOKEN
+
+  --allow-unauthenticated    Explicitly allow running a network transport with no
+                             authentication. Disabled by default because the tools
+                             can delete devices, alert rules, etc.
+                             Env: MCP_ALLOW_UNAUTHENTICATED=true
+
+  OAuth/OIDC can also be configured via OAUTH_PROVIDER, OAUTH_CLIENT_ID,
+  OAUTH_CLIENT_SECRET (and related OAUTH_* variables).
 
 LOGICMONITOR API (REQUIRED):
   --lm-company <name>        LogicMonitor company/account name (subdomain)
@@ -342,6 +535,36 @@ LOGICMONITOR API (REQUIRED):
   --lm-bearer-token <token>  LogicMonitor API Bearer Token
                              Generate at: Settings > Users & Roles > API Tokens
                              Env: LM_BEARER_TOKEN
+
+EXPERIMENTAL LOG SEARCH AUTHENTICATION (OPTIONAL - ONLY FOR EXPERIMENTAL LOG SEARCH):
+  The experimental log tools (exp_search_logs, exp_translate_log_query) use
+  LogicMonitor's internal API v4, which rejects API Bearer tokens. Configure
+  EITHER JSESSIONID OR local username + password (not required unless using
+  experimental log tools):
+
+  --lm-jsessionid <id>       Authenticated LogicMonitor portal JSESSIONID cookie
+                             (required for SSO/2FA users, or to reuse a browser
+                             session; required only for experimental log search)
+                             Env: LM_JSESSIONID
+
+  --lm-jsessionid-keepalive-minutes <minutes>
+                             Idle keepalive interval in minutes for LM_JSESSIONID.
+                             When experimental tools and LM_JSESSIONID are active,
+                             sends a lightweight authenticated ping if JSESSIONID
+                             was not used within this interval to prevent Tomcat
+                             inactivity expiration. Set to 0 to disable.
+                             Default: 15
+                             Env: LM_JSESSIONID_KEEPALIVE_MINUTES
+
+  --lm-username <username>   Local LogicMonitor portal username (non-SSO, non-2FA;
+                             required only for experimental log search when
+                             LM_JSESSIONID is not set)
+                             Env: LM_USERNAME
+
+  --lm-password <password>   Local LogicMonitor portal password (non-SSO, non-2FA;
+                             required only for experimental log search when
+                             LM_JSESSIONID is not set)
+                             Env: LM_PASSWORD
 
 EXAMPLES:
   # STDIO transport (default, for Claude Desktop)

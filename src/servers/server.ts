@@ -5,24 +5,58 @@
  * Following the pattern from @modelcontextprotocol/servers/everything example.
  */
 
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-  ListResourcesRequestSchema,
-  ReadResourceRequestSchema,
-  ListPromptsRequestSchema,
-  GetPromptRequestSchema,
-  SetLevelRequestSchema,
-  CompleteRequestSchema,
-  SubscribeRequestSchema,
-  UnsubscribeRequestSchema,
-  Tool,
-} from '@modelcontextprotocol/sdk/types.js';
+import { Server, Tool } from '@modelcontextprotocol/server';
 import { LogicMonitorClient } from '../api/client.js';
 import { LogicMonitorHandlers } from '../api/handlers.js';
-import { listLMResources, readLMResource } from '../api/resources.js';
+import { listLMResources, listLMResourceTemplates, readLMResource } from '../api/resources.js';
 import { listLMPrompts, getLMPrompt, generatePromptMessages } from '../api/prompts.js';
+import { isMCPError, formatErrorForUser } from '../utils/core/error-handler.js';
+
+/**
+ * Converts a tool execution error into a standard MCP tool result with `isError: true`
+ * so the LLM can read actionable suggestions and self-correct.
+ */
+export function formatToolErrorResult(toolName: string, error: unknown) {
+  if (isMCPError(error)) {
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: formatErrorForUser(error),
+        },
+      ],
+      isError: true,
+    };
+  }
+
+  let errorResponse: Record<string, unknown> = {
+    error: 'Unknown error occurred',
+    tool: toolName,
+  };
+
+  if (error instanceof Error) {
+    const lmError = (error as { lmError?: unknown }).lmError;
+    if (lmError) {
+      errorResponse = {
+        error: error.message,
+        tool: toolName,
+        details: lmError,
+      };
+    } else {
+      errorResponse.error = error.message;
+    }
+  }
+
+  return {
+    content: [
+      {
+        type: 'text' as const,
+        text: JSON.stringify(errorResponse, null, 2),
+      },
+    ],
+    isError: true,
+  };
+}
 
 export interface ServerConfig {
   version: string;
@@ -32,12 +66,32 @@ export interface ServerConfig {
   sessionId?: string;
   userScope?: string;
   enablePeriodicUpdates?: boolean;
+  silentCleanup?: boolean;
 }
 
 export interface ServerInstance {
   server: Server;
   cleanup: () => Promise<void>;
   startNotificationIntervals?: (sessionId?: string) => void;
+}
+
+/**
+ * Per-server session metadata.
+ *
+ * The MCP SDK `Server` type isn't extensible, so instead of casting and stashing
+ * fields on it (`(server as any).currentUserScope = ...`), we associate metadata
+ * via a WeakMap. Entries are garbage-collected automatically when the server is.
+ */
+export interface ServerMetadata {
+  userScope: string;
+  sessionId?: string;
+}
+
+const serverMetadata = new WeakMap<Server, ServerMetadata>();
+
+/** Retrieve the session metadata associated with a server instance, if any. */
+export function getServerMetadata(server: Server): ServerMetadata | undefined {
+  return serverMetadata.get(server);
 }
 
 /**
@@ -54,6 +108,7 @@ export function createServer(config: ServerConfig): ServerInstance {
     lmHandlers,
     sessionId,
     userScope = 'mcp:tools',
+    silentCleanup = false,
   } = config;
 
   const instructions = `
@@ -83,11 +138,11 @@ export function createServer(config: ServerConfig): ServerInstance {
     },
   );
 
-  // Store session-specific metadata
-  (server as any).currentUserScope = userScope;
-  if (sessionId) {
-    (server as any).sessionId = sessionId;
-  }
+  // Store session-specific metadata (typed, via WeakMap — see getServerMetadata).
+  serverMetadata.set(server, {
+    userScope,
+    ...(sessionId ? { sessionId } : {}),
+  });
 
   // Track subscriptions and intervals
   const intervals: NodeJS.Timeout[] = [];
@@ -98,12 +153,12 @@ export function createServer(config: ServerConfig): ServerInstance {
   // ===========================
 
   // Handle tool listing
-  server.setRequestHandler(ListToolsRequestSchema, async () => {
+  server.setRequestHandler('tools/list', async () => {
     return { tools };
   });
 
   // Handle resource listing
-  server.setRequestHandler(ListResourcesRequestSchema, async () => {
+  server.setRequestHandler('resources/list', async () => {
     const resources = listLMResources();
     return {
       resources: resources.map(r => ({
@@ -115,14 +170,27 @@ export function createServer(config: ServerConfig): ServerInstance {
     };
   });
 
+  // Handle resource template listing
+  server.setRequestHandler('resources/templates/list', async () => {
+    const resourceTemplates = listLMResourceTemplates();
+    return {
+      resourceTemplates: resourceTemplates.map(t => ({
+        uriTemplate: t.uriTemplate,
+        name: t.name,
+        description: t.description,
+        mimeType: t.mimeType,
+      })),
+    };
+  });
+
   // Handle resource read requests
-  server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+  server.setRequestHandler('resources/read', async (request) => {
     const { uri } = request.params;
     return await readLMResource(uri);
   });
 
   // Handle resource subscription requests
-  server.setRequestHandler(SubscribeRequestSchema, async (request) => {
+  server.setRequestHandler('resources/subscribe', async (request) => {
     const { uri } = request.params;
     subscriptions.add(uri);
     console.error(`[LogicMonitor MCP] Subscribed to resource: ${uri}`);
@@ -130,7 +198,7 @@ export function createServer(config: ServerConfig): ServerInstance {
   });
 
   // Handle resource unsubscribe requests
-  server.setRequestHandler(UnsubscribeRequestSchema, async (request) => {
+  server.setRequestHandler('resources/unsubscribe', async (request) => {
     const { uri } = request.params;
     subscriptions.delete(uri);
     console.error(`[LogicMonitor MCP] Unsubscribed from resource: ${uri}`);
@@ -138,7 +206,7 @@ export function createServer(config: ServerConfig): ServerInstance {
   });
 
   // Handle prompt listing
-  server.setRequestHandler(ListPromptsRequestSchema, async () => {
+  server.setRequestHandler('prompts/list', async () => {
     const prompts = listLMPrompts();
     return {
       prompts: prompts.map(p => ({
@@ -150,7 +218,7 @@ export function createServer(config: ServerConfig): ServerInstance {
   });
 
   // Handle get prompt requests
-  server.setRequestHandler(GetPromptRequestSchema, async (request) => {
+  server.setRequestHandler('prompts/get', async (request) => {
     const { name, arguments: args } = request.params;
     const prompt = getLMPrompt(name);
 
@@ -163,7 +231,7 @@ export function createServer(config: ServerConfig): ServerInstance {
   });
 
   // Handle logging/setLevel requests
-  server.setRequestHandler(SetLevelRequestSchema, async (request) => {
+  server.setRequestHandler('logging/setLevel', async (request) => {
     const { level } = request.params;
     // Logging level is typically set at startup, so this is informational
     console.error(`[LogicMonitor MCP] Logging level set to: ${level}`);
@@ -171,7 +239,7 @@ export function createServer(config: ServerConfig): ServerInstance {
   });
 
   // Handle completion requests
-  server.setRequestHandler(CompleteRequestSchema, async (request) => {
+  server.setRequestHandler('completion/complete', async (request) => {
     const { ref, argument } = request.params;
 
     if (!lmHandlers) {
@@ -193,43 +261,47 @@ export function createServer(config: ServerConfig): ServerInstance {
   });
 
   // Handle tool execution requests
-  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-    const { name, arguments: args, _meta } = request.params;
-    const progressToken = _meta?.progressToken;
+  server.setRequestHandler('tools/call', async (request, ctx) => {
+    const { name, arguments: args } = request.params;
+    const progressToken = ctx.mcpReq._meta?.progressToken ?? request.params._meta?.progressToken;
 
-    if (!lmHandlers) {
-      throw new Error('LogicMonitor credentials not configured. Please set LM_COMPANY and LM_BEARER_TOKEN environment variables.');
-    }
-
-    // Create progress callback if progress token is provided
-    const progressCallback = progressToken !== undefined
-      ? async (progress: number, total: number) => {
-        try {
-          await server.notification({
-            method: 'notifications/progress',
-            params: {
-              progressToken,
-              progress,
-              total,
-            },
-          }, { relatedRequestId: extra.requestId });
-        } catch (err) {
-          // Silently ignore notification errors
-          console.error('[LogicMonitor MCP] Progress notification error:', err);
-        }
+    try {
+      if (!lmHandlers) {
+        throw new Error('LogicMonitor credentials not configured. Please set LM_COMPANY and LM_BEARER_TOKEN environment variables.');
       }
-      : undefined;
 
-    const result = await lmHandlers.handleToolCall(name, args || {}, progressCallback);
+      // Create progress callback if progress token is provided
+      const progressCallback = progressToken !== undefined
+        ? async (progress: number, total: number) => {
+          try {
+            await ctx.mcpReq.notify({
+              method: 'notifications/progress',
+              params: {
+                progressToken,
+                progress,
+                total,
+              },
+            });
+          } catch (err) {
+            // Silently ignore notification errors
+            console.error('[LogicMonitor MCP] Progress notification error:', err);
+          }
+        }
+        : undefined;
 
-    return {
-      content: [
-        {
-          type: 'text' as const,
-          text: lmHandlers.formatResponse(result),
-        },
-      ],
-    };
+      const result = await lmHandlers.handleToolCall(name, args || {}, progressCallback);
+
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: lmHandlers.formatResponse(result),
+          },
+        ],
+      };
+    } catch (error) {
+      return formatToolErrorResult(name, error);
+    }
   });
 
   // Start notification intervals for subscribed resources
@@ -257,7 +329,9 @@ export function createServer(config: ServerConfig): ServerInstance {
 
   // Cleanup function - clear all intervals
   const cleanup = async () => {
-    console.error('[LogicMonitor MCP] Cleaning up server resources');
+    if (!silentCleanup) {
+      console.error('[LogicMonitor MCP] Cleaning up server resources');
+    }
     intervals.forEach(clearInterval);
     intervals.length = 0;
     subscriptions.clear();
