@@ -589,20 +589,87 @@ describe('LM client link generators', () => {
 
 describe('getCollectorInstallerUrl', () => {
   it('builds an installer URL with normalized OS/arch and query params', () => {
-    const result = makeClient().getCollectorInstallerUrl(3, 'Windows 64', { collectorVersion: 33001 });
+    const result = makeClient().getCollectorInstallerUrl(3, 'Windows 64', {
+      collectorVersion: 33001,
+      archType: 'arm64',
+      cpAgent: true,
+    });
     expect(result.osAndArch).toBe('win64');
     expect(result.url).toContain('/setting/collector/collectors/3/installers/win64');
     expect(result.url).toContain('collectorVersion=33001');
+    expect(result.url).toContain('archType=arm64');
+    expect(result.url).toContain('cpAgent=true');
     expect(result.downloadInstructions).toContain('.exe');
   });
 
-  it('normalizes linux variants', () => {
+  it('normalizes linux variants and preserves unrecognized osAndArch strings', () => {
     const result = makeClient().getCollectorInstallerUrl(3, 'linux_64');
     expect(result.osAndArch).toBe('linux64');
     expect(result.downloadInstructions).toContain('.bin');
+
+    const passthrough = makeClient().getCollectorInstallerUrl(3, 'macos-arm64');
+    expect(passthrough.osAndArch).toBe('macos-arm64');
   });
 
   it('throws when osAndArch is missing', () => {
     expect(() => makeClient().getCollectorInstallerUrl(3, '')).toThrow(/osAndArch/);
+  });
+});
+
+describe('remaining client method branches', () => {
+  it('supports autoPaginate on listServiceInsightsRules and getDiagnosticRemediationSources', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ total: 1, items: [{ id: 1 }] }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ total: 1, items: [{ id: 2 }] }));
+    const client = makeClient();
+
+    await client.listServiceInsightsRules({ autoPaginate: true });
+    await client.getDiagnosticRemediationSources({ resourceId: 7, autoPaginate: true });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect((fetchMock.mock.calls[0][0] as string)).toContain('/serviceinsights/rules');
+    expect((fetchMock.mock.calls[1][0] as string)).toContain('/setting/diagnosticRemediation/list');
+  });
+
+  it('forwards handleConflict and fieldsToPreserve on importConfigSource JSON', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 5 }));
+    await makeClient().importConfigSource('{}', 'json', {
+      handleConflict: 'ERROR',
+      fieldsToPreserve: 'name',
+    });
+    const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toContain('/setting/configsources/importjson');
+    expect(url).toContain('handleConflict=ERROR');
+    expect(url).toContain('fieldsToPreserve=name');
+  });
+
+  it('handles generateWebsiteLink 404 and nested group traversal with fallback warning', async () => {
+    // 1. Missing website throws 404 LogicMonitorApiError
+    fetchMock.mockResolvedValueOnce(jsonResponse({}));
+    await expect(makeClient().generateWebsiteLink(99)).rejects.toThrow(/Website with ID 99 not found/);
+
+    // 2. Nested website groups + error on parent fetch gracefully stops traversal
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ id: 9, name: 'site', groupId: 20 }))
+      .mockResolvedValueOnce(jsonResponse({ id: 20, name: 'child', parentId: 10 }))
+      .mockRejectedValueOnce(new Error('network glitch'));
+
+    const result = await makeClient().generateWebsiteLink(9);
+    expect(result.groupPath).toHaveLength(1);
+    expect(result.url).toContain('websiteGroups-20,websites-9');
+  });
+
+  it('handles generateDashboardLink group-fetch error and generateAlertLink 404', async () => {
+    // 1. Dashboard group fetch fails -> warns and stops traversal gracefully
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ id: 5, name: 'Ops', groupId: 30 }))
+      .mockRejectedValueOnce(new Error('group not accessible'));
+
+    const dashResult = await makeClient().generateDashboardLink(5);
+    expect(dashResult.groupPath).toEqual([]);
+    expect(dashResult.url).toContain('/santaba/uiv4/dashboards/dashboards-5');
+
+    // 2. Missing alert throws 404 LogicMonitorApiError
+    fetchMock.mockResolvedValueOnce(jsonResponse({}));
+    await expect(makeClient().generateAlertLink('LMA999')).rejects.toThrow(/Alert with ID LMA999 not found/);
   });
 });

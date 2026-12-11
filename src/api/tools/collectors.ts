@@ -288,6 +288,8 @@ export const collectorsTools: Tool[] = [
       '\n- useEA: If true, use the latest EA Collector version (defaults to false)' +
       '\n- monitorOthers: Whether the Collector should monitor other resources' +
       '\n- token: Optional installer token' +
+      '\n- archType: Architecture of the collector installer: "x64" (default) or "arm64"' +
+      '\n- cpAgent: If true, install Catchpoint enterprise node on the collector (defaults to false)' +
       '\n\n**Related tools:** "create_collector" (register the Collector first), "list_collector_versions" (find a version), "get_collector" (status).',
     annotations: {
       title: 'Get collector installer download URL',
@@ -326,6 +328,14 @@ export const collectorsTools: Tool[] = [
         token: {
           type: 'string',
           description: 'Optional installer token.',
+        },
+        archType: {
+          type: 'string',
+          description: 'Architecture of the collector installer: "x64" (default) or "arm64".',
+        },
+        cpAgent: {
+          type: 'boolean',
+          description: 'If true, install Catchpoint enterprise node on the collector. Defaults to false.',
         },
       },
       additionalProperties: false,

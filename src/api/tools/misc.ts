@@ -50,4 +50,59 @@ export const miscTools: Tool[] = [
     },
   },
 
+  // Tenants & Tenant Registrations
+  {
+    name: 'list_tenants',
+    description: 'List tenants in the LogicMonitor (LM) portal (`GET /tenants`).',
+    annotations: { title: 'List tenants', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: { ...fieldsSchema },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'create_tenant_registration',
+    description: 'Create a tenant registration in LogicMonitor (LM) (`POST /setting/tenants/registrations`).',
+    annotations: { title: 'Create tenant registration', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tenantName: { type: 'string', description: 'The tenant name (required on create; read-only after create).' },
+        description: { type: 'string', description: 'Optional tenant registration description.' },
+      },
+      additionalProperties: false,
+      required: ['tenantName'],
+    },
+  },
+  {
+    name: 'get_tenant_registration',
+    description: 'Get a tenant registration by ID in LogicMonitor (LM) (`GET /setting/tenants/registrations/{id}`).',
+    annotations: { title: 'Get tenant registration', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        registrationId: { type: 'number', description: 'The tenant registration ID.' },
+        ...fieldsSchema,
+      },
+      additionalProperties: false,
+      required: ['registrationId'],
+    },
+  },
+  {
+    name: 'update_tenant_registration',
+    description: 'Update a tenant registration by ID in LogicMonitor (LM) (`PUT /setting/tenants/registrations/{id}`).',
+    annotations: { title: 'Update tenant registration', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        registrationId: { type: 'number', description: 'The tenant registration ID.' },
+        tenantName: { type: 'string', description: 'The tenant name.' },
+        description: { type: 'string', description: 'Optional updated tenant registration description.' },
+      },
+      additionalProperties: false,
+      required: ['registrationId', 'tenantName'],
+    },
+  },
+
 ];

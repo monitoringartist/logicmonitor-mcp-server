@@ -2,11 +2,13 @@
  * SSE / Streamable-HTTP transport runner for the LogicMonitor (LM) MCP server.
  *
  * Extracted from the unified entry point; `index.ts` calls `runHttp` for all
- * non-stdio transports.
+ * non-stdio transports. Express app construction is separated into
+ * `createHttpApp` so HTTP middleware, authentication, CORS, trust-proxy, and
+ * error handling can be unit-tested directly without binding a port.
  */
 
 import { Tool } from '@modelcontextprotocol/server';
-import express, { Request, Response, NextFunction } from 'express';
+import express, { Express, Request, Response, NextFunction } from 'express';
 import session from 'express-session';
 import passport from 'passport';
 import rateLimit from 'express-rate-limit';
@@ -18,19 +20,137 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { LogicMonitorClient } from '../api/client.js';
 import { LogicMonitorHandlers } from '../api/handlers.js';
-import { getLogicMonitorTools } from '../api/tools.js';
-import { buildCollapsedTools, CollapsedToolRoute } from '../api/tools/collapse.js';
+import { resolveServerTools } from '../api/tools.js';
+import { CollapsedToolRoute } from '../api/tools/collapse.js';
 import { startPeriodicCleanup } from '../utils/core/token-refresh.js';
 import { configureOAuthStrategy } from '../utils/core/oauth-strategy.js';
 import { getJWTValidator, isJWT } from '../utils/core/jwt-validator.js';
 import { ScopeManager } from '../utils/core/scope-manager.js';
 import { startOAuthCleanup } from '../utils/core/oauth-as.js';
 import { ServerConfig } from '../utils/core/cli-config.js';
-import { createHttpLogger, escapeHtml, LogFormat, LogLevel } from './logger.js';
+import { createHttpLogger, escapeHtml, LogFormat, LogLevel, LoggerFn } from './logger.js';
 import { registerOAuthRoutes } from './oauth-routes.js';
-import { registerMcpRoutes } from './mcp-routes.js';
+import { registerMcpRoutes, McpRoutesHandle } from './mcp-routes.js';
 
-export function runHttp(appConfig: ServerConfig, version: string): void {
+const DEFAULT_BODY_LIMIT = '1mb';
+const DEFAULT_SESSION_SCOPE_MAX_ENTRIES = 10_000;
+const DEFAULT_SESSION_SCOPE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+/**
+ * Constant-time string comparison using fixed-length SHA-256 digests so token
+ * verification does not leak length or prefix timing information.
+ */
+export function timingSafeStringEqual(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+/**
+ * Drop-in `Map` subclass with FIFO size cap and TTL expiration to prevent
+ * unbounded memory growth in long-running HTTP servers.
+ */
+export class BoundedTTLMap<K, V> extends Map<K, V> {
+  private readonly timestamps = new Map<K, number>();
+  private readonly maxEntries: number;
+  private readonly ttlMs: number;
+
+  constructor(maxEntries: number = DEFAULT_SESSION_SCOPE_MAX_ENTRIES, ttlMs: number = DEFAULT_SESSION_SCOPE_TTL_MS) {
+    super();
+    this.maxEntries = maxEntries;
+    this.ttlMs = ttlMs;
+  }
+
+  private prune(now: number = Date.now()): void {
+    const cutoff = now - this.ttlMs;
+    for (const [key, createdAt] of this.timestamps) {
+      if (createdAt < cutoff) {
+        this.timestamps.delete(key);
+        super.delete(key);
+      } else {
+        break;
+      }
+    }
+    while (super.size > this.maxEntries) {
+      const oldestKey = super.keys().next().value;
+      if (oldestKey === undefined) {
+        break;
+      }
+      this.timestamps.delete(oldestKey);
+      super.delete(oldestKey);
+    }
+  }
+
+  override set(key: K, value: V): this {
+    const now = Date.now();
+    // Refresh insertion order for existing keys so FIFO reflects last write
+    if (super.has(key)) {
+      super.delete(key);
+      this.timestamps.delete(key);
+    }
+    super.set(key, value);
+    this.timestamps.set(key, now);
+    this.prune(now);
+    return this;
+  }
+
+  override get(key: K): V | undefined {
+    const createdAt = this.timestamps.get(key);
+    if (createdAt !== undefined && Date.now() - createdAt > this.ttlMs) {
+      this.timestamps.delete(key);
+      super.delete(key);
+      return undefined;
+    }
+    return super.get(key);
+  }
+
+  override delete(key: K): boolean {
+    this.timestamps.delete(key);
+    return super.delete(key);
+  }
+
+  override clear(): void {
+    this.timestamps.clear();
+    super.clear();
+  }
+}
+
+export interface CreateHttpAppOptions {
+  /** Override logger (useful in tests). */
+  log?: LoggerFn;
+  /** Inject a pre-configured LogicMonitorClient (useful in tests). */
+  lmClient?: LogicMonitorClient;
+  /** Inject a pre-configured LogicMonitorHandlers (useful in tests). */
+  lmHandlers?: LogicMonitorHandlers;
+  /** Start background keepalive / OAuth cleanup timers (default: false in createHttpApp, true in runHttp). */
+  startBackgroundTasks?: boolean;
+}
+
+export interface HttpAppContext {
+  app: Express;
+  host: string;
+  port: number;
+  transportMode: 'http-only' | 'sse-only' | 'both';
+  hasAuthentication: boolean;
+  tools: Tool[];
+  collapseRoutes?: Map<string, CollapsedToolRoute>;
+  lmClient?: LogicMonitorClient;
+  lmHandlers?: LogicMonitorHandlers;
+  sessionScopes: BoundedTTLMap<string, string>;
+  mcpHandle: McpRoutesHandle;
+  log: LoggerFn;
+  cleanup: () => void;
+}
+
+/**
+ * Construct and configure the Express application for HTTP/SSE MCP transports
+ * without starting a network listener.
+ */
+export function createHttpApp(
+  appConfig: ServerConfig,
+  version: string,
+  options: CreateHttpAppOptions = {},
+): HttpAppContext {
   const SERVER_VERSION = version;
   const TRANSPORT = appConfig.transport;
   const LM_COMPANY = appConfig.lmCompany;
@@ -68,7 +188,7 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
 
   const LOG_LEVEL = (process.env.MCP_LOG_LEVEL || appConfig.logLevel) as LogLevel;
   const LOG_FORMAT = (process.env.MCP_LOG_FORMAT || appConfig.logFormat) as LogFormat;
-  const log = createHttpLogger(LOG_LEVEL, LOG_FORMAT);
+  const log = options.log ?? createHttpLogger(LOG_LEVEL, LOG_FORMAT);
 
   log('info', 'Server configuration', {
     port: PORT,
@@ -169,9 +289,9 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
     allowedHeaders: ['Content-Type', 'Authorization', 'mcp-session-id', 'mcp-protocol-version', 'mcp-method', 'mcp-name', 'last-event-id'],
   }));
 
-  app.use(express.json());
-  app.use(express.text({ type: 'application/json' }));
-  app.use(express.urlencoded({ extended: true }));
+  app.use(express.json({ limit: DEFAULT_BODY_LIMIT }));
+  app.use(express.text({ type: 'application/json', limit: DEFAULT_BODY_LIMIT }));
+  app.use(express.urlencoded({ extended: true, limit: DEFAULT_BODY_LIMIT }));
   app.use(cookieParser());
 
   const globalLimiter = rateLimit({
@@ -227,16 +347,21 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
 
     app.use((req: Request, res: Response, next: NextFunction) => {
       if (req.path.startsWith('/mcp') || req.path.startsWith(MCP_ENDPOINT_PATH) ||
-          req.path.startsWith('/.well-known/') || req.path.startsWith('/oauth/') ||
-          req.path === '/healthz' || req.path === '/health' || req.path === '/') {
+        req.path.startsWith('/.well-known/') || req.path.startsWith('/oauth/') ||
+        req.path === '/healthz' || req.path === '/health' || req.path === '/') {
         return next();
       }
       lusca.csrf()(req, res, next);
     });
   }
 
-  const sessionScopes = new Map<string, string>();
-  const defaultAccessScope = ScopeManager.getAvailableScopes().join(' ');
+  const sessionScopes = new BoundedTTLMap<string, string>();
+  const availableScopes = ScopeManager.getAvailableScopes();
+  const defaultAccessScope = (
+    ONLY_READONLY_TOOLS
+      ? availableScopes.filter(scope => !ScopeManager.isWriteScope(scope))
+      : availableScopes
+  ).join(' ');
 
   function ensureAuthenticated(req: Request, res: Response, next: NextFunction) {
     const requestId = (req as any).requestId;
@@ -262,7 +387,7 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.substring(7);
 
-      if (MCP_BEARER_TOKEN && token === MCP_BEARER_TOKEN) {
+      if (MCP_BEARER_TOKEN && timingSafeStringEqual(token, MCP_BEARER_TOKEN)) {
         (req as any).user = {
           id: 'static-token-user',
           username: 'static-token-user',
@@ -358,27 +483,30 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
   }
 
   // Initialize LogicMonitor client and handlers
-  let lmClient: LogicMonitorClient | undefined;
-  let lmHandlers: LogicMonitorHandlers | undefined;
+  let lmClient: LogicMonitorClient | undefined = options.lmClient;
+  let lmHandlers: LogicMonitorHandlers | undefined = options.lmHandlers;
 
-  if (LM_COMPANY && LM_BEARER_TOKEN) {
-    lmClient = new LogicMonitorClient({
-      company: LM_COMPANY,
-      bearerToken: LM_BEARER_TOKEN,
-      username: appConfig.lmUsername,
-      password: appConfig.lmPassword,
-      jsessionId: appConfig.lmJsessionId,
-      logger: log,
-    });
-    lmHandlers = new LogicMonitorHandlers(lmClient, {
-      collapseToolsLevel1: appConfig.collapseToolsLevel1,
-      collapseToolsLevel2: appConfig.collapseToolsLevel2,
-      readOnly: ONLY_READONLY_TOOLS,
-      enableExperimentalTools: ENABLE_EXPERIMENTAL_TOOLS,
-    });
-    log('info', 'LogicMonitor credentials configured for company: ' + LM_COMPANY);
-  } else {
-    log('warn', 'LM_COMPANY and LM_BEARER_TOKEN not set');
+  if (!lmClient && !lmHandlers) {
+    if (LM_COMPANY && LM_BEARER_TOKEN) {
+      lmClient = new LogicMonitorClient({
+        company: LM_COMPANY,
+        bearerToken: LM_BEARER_TOKEN,
+        username: appConfig.lmUsername,
+        password: appConfig.lmPassword,
+        jsessionId: appConfig.lmJsessionId,
+        logger: log,
+      });
+      lmHandlers = new LogicMonitorHandlers(lmClient, {
+        collapseToolsLevel1: appConfig.collapseToolsLevel1,
+        collapseToolsLevel2: appConfig.collapseToolsLevel2,
+        readOnly: ONLY_READONLY_TOOLS,
+        enableExperimentalTools: ENABLE_EXPERIMENTAL_TOOLS,
+        enabledTools: appConfig.enabledTools,
+      });
+      log('info', 'LogicMonitor credentials configured for company: ' + LM_COMPANY);
+    } else {
+      log('warn', 'LM_COMPANY and LM_BEARER_TOKEN not set');
+    }
   }
 
   if (ENABLE_EXPERIMENTAL_TOOLS) {
@@ -386,7 +514,12 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
     const hasPortalAuth = Boolean(appConfig.lmJsessionId || (appConfig.lmUsername && appConfig.lmPassword));
     if (!hasPortalAuth) {
       log('warn', 'Experimental log tools (exp_search_logs, exp_translate_log_query) require LM_JSESSIONID or local LM_USERNAME + LM_PASSWORD');
-    } else if (lmClient && appConfig.lmJsessionId && appConfig.lmJsessionIdKeepaliveMinutes > 0) {
+    } else if (
+      options.startBackgroundTasks &&
+      lmClient &&
+      appConfig.lmJsessionId &&
+      appConfig.lmJsessionIdKeepaliveMinutes > 0
+    ) {
       if (lmClient.startJsessionIdKeepalive(appConfig.lmJsessionIdKeepaliveMinutes)) {
         log('info', 'JSESSIONID idle keepalive enabled', {
           interval_minutes: appConfig.lmJsessionIdKeepaliveMinutes,
@@ -395,35 +528,41 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
     }
   }
 
-  // Prepare tools
-  let TOOLS: Tool[] = getLogicMonitorTools(ONLY_READONLY_TOOLS, ENABLE_EXPERIMENTAL_TOOLS);
+  // Resolve active tools via shared pipeline (readOnly, enabledTools, exp_ overrides, collapse)
+  const resolved = resolveServerTools({
+    readOnly: ONLY_READONLY_TOOLS,
+    enableExperimentalTools: ENABLE_EXPERIMENTAL_TOOLS,
+    enabledTools: appConfig.enabledTools,
+    collapseToolsLevel1: appConfig.collapseToolsLevel1,
+    collapseToolsLevel2: appConfig.collapseToolsLevel2,
+  });
+  const TOOLS: Tool[] = resolved.tools;
+  const collapseRoutes = resolved.collapseRoutes;
 
   if (appConfig.enabledTools && appConfig.enabledTools.length > 0) {
-    const originalCount = TOOLS.length;
-    TOOLS = TOOLS.filter(tool => appConfig.enabledTools!.includes(tool.name));
     log('info', 'Filtered tools by enabled tools list', {
-      original_count: originalCount,
-      filtered_count: TOOLS.length,
+      original_count: resolved.candidateCount,
+      filtered_count: resolved.preCollapseCount,
     });
-    if (TOOLS.length === 0) {
+    if (resolved.preCollapseCount === 0) {
       log('warn', 'No tools match the enabled tools list!');
     }
-    const knownToolNames = getLogicMonitorTools(ONLY_READONLY_TOOLS, ENABLE_EXPERIMENTAL_TOOLS).map(t => t.name);
-    const unknownTools = appConfig.enabledTools.filter(name => !knownToolNames.includes(name));
-    if (unknownTools.length > 0) {
-      log('warn', 'Unknown tools in enabled tools list', { unknown_tools: unknownTools });
+    if (resolved.unknownEnabledTools.length > 0) {
+      log('warn', 'Unknown tools in enabled tools list', { unknown_tools: resolved.unknownEnabledTools });
     }
   }
 
-  let collapseRoutes: Map<string, CollapsedToolRoute> | undefined;
+  for (const override of resolved.overrides) {
+    log('warn', `Disabled standard tool "${override.disabledTool}" because experimental tool "${override.experimentalTool}" is enabled`, {
+      disabled_tool: override.disabledTool,
+      experimental_tool: override.experimentalTool,
+    });
+  }
+
   if (appConfig.collapseToolsLevel1) {
-    const beforeCount = TOOLS.length;
-    const collapseResult = buildCollapsedTools(TOOLS, { level2: appConfig.collapseToolsLevel2 });
-    TOOLS = collapseResult.tools;
-    collapseRoutes = collapseResult.routes;
     log('info', 'Collapsed tools', {
       level: appConfig.collapseToolsLevel2 ? 2 : 1,
-      original_count: beforeCount,
+      original_count: resolved.preCollapseCount,
       collapsed_count: TOOLS.length,
     });
   }
@@ -465,10 +604,7 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
           <div class="status unauthenticated">
             ⚠️ <strong>Not Authenticated</strong>
             <br><br>
-            ${oauthConfig
-    ? `<a href="/auth/login">Login with ${providerDisplayName}</a>`
-    : 'Use Bearer token authentication'
-}
+            ${oauthConfig ? `<a href="/auth/login">Login with ${providerDisplayName}</a>` : 'Use Bearer token authentication'}
           </div>
         `}
         
@@ -509,6 +645,9 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
       loginLimiter,
       ensureAuthenticated,
       log,
+      onLogout: (sessionId) => {
+        sessionScopes.delete(sessionId);
+      },
     });
   }
 
@@ -567,21 +706,69 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
     });
   });
 
-  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: Error & { type?: string; status?: number }, _req: Request, res: Response, _next: NextFunction) => {
+    if (err.type === 'entity.too.large') {
+      log('warn', 'Request payload too large', { error: err.message });
+      return res.status(413).json({
+        error: 'payload_too_large',
+        error_description: 'Request body exceeds maximum allowed size',
+      });
+    }
+    if (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400)) {
+      log('warn', 'Malformed JSON request body', { error: err.message });
+      return res.status(400).json({
+        error: 'invalid_json',
+        error_description: 'Malformed JSON request body',
+      });
+    }
     log('error', 'Server error', { error: err.message });
-    res.status(500).json({ error: 'Internal server error' });
+    return res.status(500).json({ error: 'Internal server error' });
   });
 
-  if (oauthConfig && oauthConfig.tokenRefreshEnabled) {
-    startPeriodicCleanup();
-    log('info', 'Token refresh system initialized');
+  const cleanupTimers: NodeJS.Timeout[] = [];
+  if (options.startBackgroundTasks) {
+    if (oauthConfig && oauthConfig.tokenRefreshEnabled) {
+      cleanupTimers.push(startPeriodicCleanup());
+      log('info', 'Token refresh system initialized');
+    }
+
+    if (oauthConfig) {
+      cleanupTimers.push(startOAuthCleanup());
+      log('info', 'OAuth authorization server cleanup started');
+    }
   }
 
-  if (oauthConfig) {
-    startOAuthCleanup();
-    log('info', 'OAuth authorization server cleanup started');
-  }
+  const cleanup = () => {
+    lmClient?.stopJsessionIdKeepalive?.();
+    for (const timer of cleanupTimers) {
+      clearInterval(timer);
+    }
+    cleanupTimers.length = 0;
+  };
 
+  return {
+    app,
+    host: HOST,
+    port: PORT,
+    transportMode: TRANSPORT_MODE,
+    hasAuthentication,
+    tools: TOOLS,
+    collapseRoutes,
+    lmClient,
+    lmHandlers,
+    sessionScopes,
+    mcpHandle,
+    log,
+    cleanup,
+  };
+}
+
+export function runHttp(appConfig: ServerConfig, version: string): void {
+  const ctx = createHttpApp(appConfig, version, { startBackgroundTasks: true });
+  const { app, host: HOST, port: PORT, transportMode: TRANSPORT_MODE, hasAuthentication, tools: TOOLS, log } = ctx;
+  const oauthConfig = appConfig.oauth;
+  const MCP_BEARER_TOKEN = appConfig.mcpBearerToken;
+  const ONLY_READONLY_TOOLS = appConfig.readOnly;
   const useTLS = !!(appConfig.tlsCertFile && appConfig.tlsKeyFile);
 
   let httpServer: { close: (cb?: () => void) => void; on: (event: string, cb: () => void) => void } | undefined;
@@ -593,14 +780,14 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
         key: fs.readFileSync(appConfig.tlsKeyFile!),
       };
       httpServer = https.createServer(tlsOptions, app).listen(PORT, () => {
-        log('info', `LogicMonitor MCP Server v${SERVER_VERSION} running on https://${HOST}:${PORT}`);
+        log('info', `LogicMonitor MCP Server v${version} running on https://${HOST}:${PORT}`);
         if (oauthConfig) log('info', `OAuth Provider: ${oauthConfig.provider}`);
         if (MCP_BEARER_TOKEN) log('info', 'Auth: Static Bearer Token');
         if (!hasAuthentication) log('warn', 'Auth: UNAUTHENTICATED ACCESS (no auth configured)');
         log('info', 'TLS: enabled');
       });
     } catch (error) {
-      lmClient?.stopJsessionIdKeepalive();
+      ctx.cleanup();
       log('error', 'Failed to start HTTPS server', {
         cert: appConfig.tlsCertFile,
         key: appConfig.tlsKeyFile,
@@ -610,23 +797,23 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
     }
   } else {
     httpServer = app.listen(PORT, () => {
-      log('info', `LogicMonitor MCP Server v${SERVER_VERSION} running on http://${HOST}:${PORT}`);
+      log('info', `LogicMonitor MCP Server v${version} running on http://${HOST}:${PORT}`);
       if (oauthConfig) log('info', `OAuth Provider: ${oauthConfig.provider}`);
       if (MCP_BEARER_TOKEN) log('info', 'Auth: Static Bearer Token');
       if (!hasAuthentication) log('warn', 'Auth: UNAUTHENTICATED ACCESS (no auth configured)');
-      log('info', `Transport: ${TRANSPORT} (mode: ${TRANSPORT_MODE})`);
+      log('info', `Transport: ${appConfig.transport} (mode: ${TRANSPORT_MODE})`);
       log('info', `HTTP Session Mode: ${(appConfig.statelessHttp ?? true) ? 'stateless' : 'stateful'}`);
       log('info', `Tools: ${TOOLS.length}${ONLY_READONLY_TOOLS ? ' (read-only)' : ''}`);
     });
   }
 
   httpServer?.on('close', () => {
-    lmClient?.stopJsessionIdKeepalive();
+    ctx.cleanup();
   });
 
   const gracefulShutdown = (signal: string) => {
     log('info', `Received ${signal}, shutting down gracefully`);
-    lmClient?.stopJsessionIdKeepalive();
+    ctx.cleanup();
     if (httpServer) {
       httpServer.close(() => process.exit(0));
       setTimeout(() => process.exit(0), 5000).unref();

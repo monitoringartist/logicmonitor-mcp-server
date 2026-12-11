@@ -13,9 +13,14 @@ import { MCPError, ErrorCodes } from '../../utils/core/error-handler.js';
 import { ToolHandlerMap, validateFields, handleToolError } from './shared.js';
 import type { ProgressCallback } from './shared.js';
 import { normalizeToolArgs } from '../param-aliases.js';
-import { getLogicMonitorTools, isExperimentalTool } from '../tools.js';
 import {
-  buildCollapsedTools,
+  getAllDeclaredLogicMonitorTools,
+  isExperimentalTool,
+  expandEnabledToolNames,
+  getShadowingExperimentalTool,
+  resolveServerTools,
+} from '../tools.js';
+import {
   type CollapseResult,
   type CollapsedToolRoute,
 } from '../tools/collapse.js';
@@ -87,6 +92,13 @@ const TOOL_REGISTRY: ToolHandlerMap = {
   ...experimentalToolHandlers,
 };
 
+const TOOL_READ_ONLY_MAP: ReadonlyMap<string, boolean> = new Map(
+  getAllDeclaredLogicMonitorTools(false).map(tool => [
+    tool.name,
+    tool.annotations?.readOnlyHint === true,
+  ]),
+);
+
 /** Names of all tools that have a registered handler. */
 export function getRegisteredToolNames(): string[] {
   return Object.keys(TOOL_REGISTRY);
@@ -116,16 +128,29 @@ export interface LogicMonitorHandlerOptions {
    * Default: false.
    */
   enableExperimentalTools?: boolean;
+  /**
+   * Optional allowlist of enabled tool names (`MCP_ENABLED_TOOLS`). Used to
+   * determine whether an experimental `exp_*` tool is active and shadowing its
+   * non-experimental counterpart.
+   */
+  enabledTools?: string[];
 }
 
 export class LogicMonitorHandlers {
   private client: LogicMonitorClient;
   private options: LogicMonitorHandlerOptions;
-  private collapsePlan?: CollapseResult;
+  private fullCollapsePlan?: CollapseResult;
+  private activeCollapsePlan?: CollapseResult;
+  private expandedEnabledTools?: ReadonlySet<string>;
 
   constructor(client: LogicMonitorClient, options: LogicMonitorHandlerOptions = {}) {
     this.client = client;
     this.options = options;
+    if (options.enabledTools && options.enabledTools.length > 0) {
+      this.expandedEnabledTools = new Set(
+        expandEnabledToolNames(options.enabledTools, options.enableExperimentalTools === true),
+      );
+    }
   }
 
   /** Whether a handler is registered for the given tool name. */
@@ -134,21 +159,34 @@ export class LogicMonitorHandlers {
   }
 
   /**
-   * Lazily build (and cache) the collapse plan from the full tool set. The full
-   * set is used so write operations are known even in read-only mode, which lets
-   * us return an accurate "disabled in read-only mode" error instead of a vague
-   * "unknown operation" one.
+   * Lazily build (and cache) the collapse plans using the shared
+   * `resolveServerTools` pipeline (respecting `enabledTools` and experimental
+   * overrides). `full` keeps write operations known even in read-only mode so
+   * callers get an accurate "disabled in read-only mode" error, while `active`
+   * mirrors the exact advertised tool list.
    */
-  private getCollapsePlan(): CollapseResult {
-    if (!this.collapsePlan) {
-      this.collapsePlan = buildCollapsedTools(
-        getLogicMonitorTools(false, this.options.enableExperimentalTools === true),
-        {
-          level2: this.options.collapseToolsLevel2 === true,
-        },
-      );
+  private getCollapsePlans(): { full: CollapseResult; active: CollapseResult } {
+    if (!this.fullCollapsePlan) {
+      this.fullCollapsePlan = resolveServerTools({
+        readOnly: false,
+        enableExperimentalTools: this.options.enableExperimentalTools === true,
+        enabledTools: this.options.enabledTools,
+        collapseToolsLevel1: true,
+        collapseToolsLevel2: this.options.collapseToolsLevel2 === true,
+      }).collapseResult!;
     }
-    return this.collapsePlan;
+    if (!this.activeCollapsePlan) {
+      this.activeCollapsePlan = this.options.readOnly
+        ? resolveServerTools({
+          readOnly: true,
+          enableExperimentalTools: this.options.enableExperimentalTools === true,
+          enabledTools: this.options.enabledTools,
+          collapseToolsLevel1: true,
+          collapseToolsLevel2: this.options.collapseToolsLevel2 === true,
+        }).collapseResult!
+        : this.fullCollapsePlan;
+    }
+    return { full: this.fullCollapsePlan, active: this.activeCollapsePlan };
   }
 
   /**
@@ -234,14 +272,14 @@ export class LogicMonitorHandlers {
     // to the underlying per-verb handler, and reject the original names that were
     // collapsed away (pointing the caller at the replacement).
     if (this.options.collapseToolsLevel1) {
-      const plan = this.getCollapsePlan();
-      const route = plan.routes.get(toolName);
+      const { full, active } = this.getCollapsePlans();
+      const route = full.routes.get(toolName) ?? active.routes.get(toolName);
       if (route) {
         const resolved = this.resolveCollapsedCall(toolName, route, toolArgs);
         toolName = resolved.toolName;
         toolArgs = resolved.args;
       } else {
-        const replacement = plan.consumed.get(toolName);
+        const replacement = active.consumed.get(toolName);
         if (replacement) {
           throw new MCPError(
             `Tool "${toolName}" is not available when tool collapsing is enabled. Use "${replacement.manageName}" with operation="${replacement.operation}" instead.`,
@@ -278,6 +316,55 @@ export class LogicMonitorHandlers {
         [
           'Enable experimental tools via MCP_ENABLE_EXPERIMENTAL_TOOLS=true or --enable-experimental-tools',
           'For experimental log search, also configure LM_JSESSIONID or local LM_USERNAME + LM_PASSWORD',
+        ],
+      );
+    }
+
+    if (this.options.enableExperimentalTools) {
+      const shadowingExpTool = getShadowingExperimentalTool(
+        toolName,
+        this.options.readOnly === true,
+        this.options.enabledTools,
+      );
+      if (shadowingExpTool) {
+        throw new MCPError(
+          `Tool "${toolName}" is disabled because experimental tool "${shadowingExpTool}" is enabled.`,
+          ErrorCodes.INVALID_PARAMETERS,
+          { toolName, replacedBy: shadowingExpTool, experimental: true },
+          [
+            `Use "${shadowingExpTool}" instead`,
+            'Or disable experimental tools (remove --enable-experimental-tools / set MCP_ENABLE_EXPERIMENTAL_TOOLS=false) to use the standard tool',
+          ],
+        );
+      }
+    }
+
+    // Enforce read-only mode at call time for all tools (collapsed and non-collapsed).
+    if (this.options.readOnly && TOOL_READ_ONLY_MAP.get(toolName) !== true) {
+      throw new MCPError(
+        `Tool "${toolName}" modifies data and is disabled in read-only mode.`,
+        ErrorCodes.INSUFFICIENT_PERMISSIONS,
+        { toolName, readOnly: true },
+        [
+          'Set MCP_READ_ONLY=false (or remove --read-only) to enable write operations',
+          'Run list_tools to see available read-only tools',
+        ],
+      );
+    }
+
+    // Enforce MCP_ENABLED_TOOLS allowlist at call time (supporting presets like @readonly).
+    if (
+      this.expandedEnabledTools &&
+      this.expandedEnabledTools.size > 0 &&
+      !this.expandedEnabledTools.has(toolName)
+    ) {
+      throw new MCPError(
+        `Tool "${toolName}" is disabled by the MCP_ENABLED_TOOLS allowlist.`,
+        ErrorCodes.INSUFFICIENT_PERMISSIONS,
+        { toolName, enabledToolsConfigured: true },
+        [
+          `Add "${toolName}" to MCP_ENABLED_TOOLS / --enabled-tools`,
+          'Or unset MCP_ENABLED_TOOLS to allow all tools',
         ],
       );
     }

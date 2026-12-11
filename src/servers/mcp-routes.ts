@@ -90,6 +90,7 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
         collapseToolsLevel2: appConfig.collapseToolsLevel2,
         readOnly: appConfig.readOnly,
         enableExperimentalTools: appConfig.enableExperimentalTools,
+        enabledTools: appConfig.enabledTools,
       });
     }
 
@@ -176,6 +177,7 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
             collapseToolsLevel2: appConfig.collapseToolsLevel2,
             readOnly: appConfig.readOnly,
             enableExperimentalTools: appConfig.enableExperimentalTools,
+            enabledTools: appConfig.enabledTools,
           });
         } else if (!currentHandlers) {
           throw new Error('LogicMonitor credentials not configured.');

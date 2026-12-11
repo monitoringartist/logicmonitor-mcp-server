@@ -1130,5 +1130,34 @@ describe('ExperimentalClient.searchLogs (API v4)', () => {
         }),
       });
     });
+
+    it('omits filter when paginating by queryId + cursor alone and rejects non-finite timestamps', async () => {
+      fetchMock
+        .mockResolvedValueOnce(makeResponse({}, { headers: { 'x-csrf-token': 'CSRF-OK' } }))
+        .mockResolvedValueOnce(makeResponse({ data: { byId: {}, allIds: [] }, meta: { progress: 1 } }));
+
+      const client = new LogicMonitorClient({
+        company: 'acme',
+        bearerToken: 'api-bearer-token',
+        jsessionId: 'ACTIVE-SESSION',
+      });
+
+      // Cursor pagination without filter inputs hits buildFilter(false) -> undefined
+      await client.searchLogs({ queryId: 'existing-q-1', cursor: 'cursor-1' });
+      expect(fetchMock.mock.calls[1][0]).toContain('/log/search');
+      const pollBody = JSON.parse(fetchMock.mock.calls[1][1]?.body as string);
+      expect(pollBody.meta.queryId).toBe('existing-q-1');
+      expect(pollBody.meta.cursor).toBe('cursor-1');
+      expect(pollBody.meta.filter).toBeUndefined();
+
+      // Non-finite startAtMS passes through toEpochMillis and triggers invalid time range error
+      await expect(
+        client.searchLogs({ query: '*', startAtMS: Number.NaN, endAtMS: 1700003600000 }),
+      ).rejects.toMatchObject({
+        name: 'MCPError',
+        code: ErrorCodes.INVALID_PARAMETERS,
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
   });
 });

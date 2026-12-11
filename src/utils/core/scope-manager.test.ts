@@ -389,6 +389,13 @@ describe('Scope Manager', () => {
         const missing = getMissingScopes(undefined, ['mcp:tools']);
         expect(missing).toEqual(['mcp:tools']);
       });
+
+      it('derives lm:read scope for unknown tools when readOnlyHint is true', () => {
+        expect(ScopeManager.getToolScopes('custom_unknown_readonly_tool', true)).toEqual([
+          'mcp:tools',
+          'lm:read',
+        ]);
+      });
     });
   });
 

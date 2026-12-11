@@ -548,4 +548,170 @@ export const servicesTools: Tool[] = [
     },
   },
 
+  // Service Insights Rules
+  {
+    name: 'list_service_insights_rules',
+    description: 'List Service Insights rules in LogicMonitor (LM) (`GET /serviceinsights/rules`).',
+    annotations: { title: 'List Service Insights rules', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: { ...paginationSchema, ...filterSchema, ...fieldsSchema },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_service_insights_rule',
+    description: 'Get a Service Insights rule by ID in LogicMonitor (LM) (`GET /serviceinsights/rules/{id}`).',
+    annotations: { title: 'Get Service Insights rule', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ruleId: { type: 'string', description: 'The Service Insights rule ID.' },
+        ...fieldsSchema,
+      },
+      additionalProperties: false,
+      required: ['ruleId'],
+    },
+  },
+  {
+    name: 'create_service_insights_rule',
+    description: 'Create a Service Insights rule in LogicMonitor (LM) (`POST /serviceinsights/rules`). Provide the rule definition via "config" (requires name, cardinality, defaultCriticality, serviceNamingPattern).',
+    annotations: { title: 'Create Service Insights rule', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        config: { type: 'object', additionalProperties: true, description: 'Service Insights rule payload.' },
+      },
+      additionalProperties: false,
+      required: ['config'],
+    },
+  },
+  {
+    name: 'update_service_insights_rule',
+    description: 'Update a Service Insights rule by ID in LogicMonitor (LM) (`PUT /serviceinsights/rules/{id}`). Provide the updated rule definition via "config".',
+    annotations: { title: 'Update Service Insights rule', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ruleId: { type: 'string', description: 'The Service Insights rule ID.' },
+        config: { type: 'object', additionalProperties: true, description: 'Updated Service Insights rule payload.' },
+      },
+      additionalProperties: false,
+      required: ['ruleId', 'config'],
+    },
+  },
+  {
+    name: 'delete_service_insights_rule',
+    description: 'Delete a Service Insights rule by ID in LogicMonitor (LM) (`DELETE /serviceinsights/rules/{id}`).',
+    annotations: { title: 'Delete Service Insights rule', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ruleId: { type: 'string', description: 'The Service Insights rule ID.' },
+      },
+      additionalProperties: false,
+      required: ['ruleId'],
+    },
+  },
+  {
+    name: 'get_service_insights_rule_metrics',
+    description: 'Get datasources/metrics associated with a Service Insights rule (`GET /serviceinsights/rules/{id}/metricList`).',
+    annotations: { title: 'Get Service Insights rule metrics', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ruleId: { type: 'string', description: 'The Service Insights rule ID.' },
+        size: { type: 'number', description: 'Number of results per page.' },
+        offset: { type: 'number', description: 'Starting offset for pagination.' },
+      },
+      additionalProperties: false,
+      required: ['ruleId'],
+    },
+  },
+  {
+    name: 'get_service_insights_rule_datasources',
+    description: 'Get datasources referred by a Service Insights rule (`GET /serviceinsights/rules/{id}/referreddatasources`).',
+    annotations: { title: 'Get Service Insights rule datasources', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ruleId: { type: 'string', description: 'The Service Insights rule ID.' },
+        size: { type: 'number', description: 'Number of results per page.' },
+        offset: { type: 'number', description: 'Starting offset for pagination.' },
+      },
+      additionalProperties: false,
+      required: ['ruleId'],
+    },
+  },
+  {
+    name: 'get_service_insights_rule_stats',
+    description: 'Get generated service statistics for a Service Insights rule (`GET /serviceinsights/rules/{id}/stats`).',
+    annotations: { title: 'Get Service Insights rule stats', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ruleId: { type: 'string', description: 'The Service Insights rule ID.' },
+        size: { type: 'number', description: 'Number of results per page.' },
+        offset: { type: 'number', description: 'Starting offset for pagination.' },
+      },
+      additionalProperties: false,
+      required: ['ruleId'],
+    },
+  },
+  {
+    name: 'preview_service_insights_rule_group_hierarchy',
+    description: 'Preview the group hierarchy generated by a Service Insights rule (`POST /serviceinsights/rules/preview/grouphierarchy`).',
+    annotations: { title: 'Preview Service Insights group hierarchy', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        config: { type: 'object', additionalProperties: true, description: 'Service Insights rule definition to preview.' },
+      },
+      additionalProperties: false,
+      required: ['config'],
+    },
+  },
+  {
+    name: 'preview_service_insights_rule_member_details',
+    description: 'Preview member resources matched by a Service Insights rule (`POST /serviceinsights/rules/preview/servicememberdetails`).',
+    annotations: { title: 'Preview Service Insights member details', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        config: { type: 'object', additionalProperties: true, description: 'Service Insights rule definition to preview.' },
+        selectedServiceDisplayName: { type: 'string', description: 'Optional selected service display name to filter member details.' },
+      },
+      additionalProperties: false,
+      required: ['config'],
+    },
+  },
+  {
+    name: 'preview_service_insights_rule_member_instances',
+    description: 'Preview member instances matched by a Service Insights rule (`POST /serviceinsights/rules/preview/servicememberinstancedetails`).',
+    annotations: { title: 'Preview Service Insights member instances', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        config: { type: 'object', additionalProperties: true, description: 'Service Insights rule definition to preview.' },
+        selectedServiceDisplayName: { type: 'string', description: 'Optional selected service display name to filter member instances.' },
+      },
+      additionalProperties: false,
+      required: ['config'],
+    },
+  },
+  {
+    name: 'preview_service_insights_rule_services',
+    description: 'Preview services that would be created by a Service Insights rule (`POST /serviceinsights/rules/preview/services`).',
+    annotations: { title: 'Preview Service Insights services', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        config: { type: 'object', additionalProperties: true, description: 'Service Insights rule definition to preview.' },
+        ruleId: { type: 'string', description: 'Optional existing Service Insights rule ID.' },
+      },
+      additionalProperties: false,
+      required: ['config'],
+    },
+  },
+
 ];

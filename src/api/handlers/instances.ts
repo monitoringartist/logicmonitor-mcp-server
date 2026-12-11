@@ -166,4 +166,55 @@ export const instancesToolHandlers: ToolHandlerMap = {
       { fields: args.fields },
     );
   },
+
+  'query_otel_metrics': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    const body: Record<string, unknown> = { query: args.query, scopeIds: args.scopeIds };
+    if (args.time !== undefined) body.time = args.time;
+    return await client.queryOtelMetrics(body);
+  },
+
+  'query_otel_metrics_range': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    const body: Record<string, unknown> = {
+      query: args.query,
+      scopeIds: args.scopeIds,
+      start: args.start,
+      end: args.end,
+    };
+    if (args.step !== undefined) body.step = args.step;
+    return await client.queryOtelMetricsRange(body);
+  },
+
+  'list_otel_metric_names': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    const body: Record<string, unknown> = {};
+    if (args.contains !== undefined) body.contains = args.contains;
+    if (args.start !== undefined) body.start = args.start;
+    if (args.end !== undefined) body.end = args.end;
+    if (args.limit !== undefined) body.limit = args.limit;
+    if (args.scopeIds !== undefined) body.scopeIds = args.scopeIds;
+    if (args.filters !== undefined) body.filters = args.filters;
+    return await client.listOtelMetricNames(body);
+  },
+
+  'list_otel_metric_labels': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    const body: Record<string, unknown> = {};
+    if (args.metric !== undefined) body.metric = args.metric;
+    if (args.labelName !== undefined) body.labelName = args.labelName;
+    if (args.start !== undefined) body.start = args.start;
+    if (args.end !== undefined) body.end = args.end;
+    if (args.limit !== undefined) body.limit = args.limit;
+    if (args.scopeIds !== undefined) body.scopeIds = args.scopeIds;
+    if (args.filters !== undefined) body.filters = args.filters;
+    return await client.listOtelMetricLabels(body);
+  },
+
+  'list_otel_metric_label_values': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    const body: Record<string, unknown> = { key: args.key };
+    if (args.metric !== undefined) body.metric = args.metric;
+    if (args.start !== undefined) body.start = args.start;
+    if (args.end !== undefined) body.end = args.end;
+    if (args.limit !== undefined) body.limit = args.limit;
+    if (args.scopeIds !== undefined) body.scopeIds = args.scopeIds;
+    if (args.filters !== undefined) body.filters = args.filters;
+    return await client.listOtelMetricLabelValues(body);
+  },
 };

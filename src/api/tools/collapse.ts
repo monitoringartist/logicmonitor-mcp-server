@@ -45,10 +45,10 @@ const WRITE_OPERATIONS: ReadonlySet<CrudOperation> = new Set<CrudOperation>(['cr
  * resource) becomes part of the operation name.
  */
 const ACTION_VERBS: readonly string[] = [
-  'list', 'get', 'create', 'update', 'delete', 'import',
+  'list', 'get', 'create', 'update', 'delete', 'import', 'export',
   'acknowledge', 'add', 'clone', 'collect', 'escalate', 'execute',
-  'generate', 'link', 'map', 'move', 'schedule', 'set', 'test', 'verify',
-  'discover', 'fetch',
+  'generate', 'link', 'map', 'move', 'preview', 'restart', 'schedule',
+  'set', 'test', 'trigger', 'verify', 'discover', 'fetch',
 ];
 
 /** Prefix applied to every collapsed tool name. */
@@ -130,6 +130,46 @@ function singularize(word: string): string {
     return word.replace(/s$/, '');
   }
   return word;
+}
+
+/** Conservative pluralizer used for Level 2 parent resource matching. */
+function pluralize(word: string): string {
+  if (/[^aeiou]y$/.test(word)) {
+    return word.replace(/y$/, 'ies');
+  }
+  if (/(s|x|z|ch|sh)$/.test(word)) {
+    return word + 'es';
+  }
+  return word + 's';
+}
+
+/**
+ * Match a verb-stripped tool name against a resource key in singular or plural
+ * form (e.g. `log_query_groups_by_type` matches `log_query_group` with
+ * remainder `by_type`). Returns the matched prefix length and remainder, or null.
+ */
+function matchResourcePrefix(
+  rest: string,
+  resource: string,
+): { matchedLength: number; remainder: string } | null {
+  if (rest === resource) {
+    return { matchedLength: resource.length, remainder: '' };
+  }
+  if (rest.startsWith(resource + '_')) {
+    return { matchedLength: resource.length, remainder: rest.slice(resource.length + 1) };
+  }
+  const parts = resource.split('_');
+  parts[parts.length - 1] = pluralize(parts[parts.length - 1]);
+  const plural = parts.join('_');
+  if (plural !== resource) {
+    if (rest === plural) {
+      return { matchedLength: plural.length, remainder: '' };
+    }
+    if (rest.startsWith(plural + '_')) {
+      return { matchedLength: plural.length, remainder: rest.slice(plural.length + 1) };
+    }
+  }
+  return null;
 }
 
 /**
@@ -339,17 +379,22 @@ export function buildCollapsedTools(
       let folded = false;
 
       if (stripped) {
-        const candidates = resourceKeys.filter(
-          r => stripped.rest === r || stripped.rest.startsWith(r + '_'),
-        );
-        if (candidates.length > 0) {
-          const resource = candidates.sort((a, b) => b.length - a.length)[0];
+        const matches: Array<{ resource: string; matchedLength: number; remainder: string }> = [];
+        for (const resource of resourceKeys) {
+          const match = matchResourcePrefix(stripped.rest, resource);
+          if (match) {
+            matches.push({ resource, ...match });
+          }
+        }
+        if (matches.length > 0) {
+          matches.sort((a, b) => b.matchedLength - a.matchedLength || b.resource.length - a.resource.length);
+          const best = matches[0];
           // When the verb-stripped name is exactly the resource (e.g.
-          // `link_resource` -> resource `resource`), the operation is the bare
-          // verb; otherwise it is `<verb>_<remainder>` (e.g. `get_events`).
-          const remainder = stripped.rest === resource ? '' : stripped.rest.slice(resource.length + 1);
-          const opName = remainder ? `${stripped.verb}_${remainder}` : stripped.verb;
-          const builder = builders.get(MANAGE_PREFIX + resource)!;
+          // `link_resource` -> resource `resource`, `export_log_alert_groups` ->
+          // resource `log_alert_group`), the operation is the bare verb;
+          // otherwise it is `<verb>_<remainder>` (e.g. `get_events`).
+          const opName = best.remainder ? `${stripped.verb}_${best.remainder}` : stripped.verb;
+          const builder = builders.get(MANAGE_PREFIX + best.resource)!;
           const collides = builder.members.some(m => m.op === opName);
           if (!collides) {
             builder.members.push({
@@ -359,6 +404,19 @@ export function buildCollapsedTools(
             });
             folded = true;
           }
+        }
+      } else if (tool.name.endsWith('_action')) {
+        // Handle `<resource>_action` tools (e.g. `log_partition_action`)
+        // that put the resource before the action suffix.
+        const resource = tool.name.slice(0, -'_action'.length);
+        const builder = builders.get(MANAGE_PREFIX + resource);
+        if (builder && !builder.members.some(m => m.op === 'action')) {
+          builder.members.push({
+            op: 'action',
+            tool,
+            readOnly: tool.annotations?.readOnlyHint === true,
+          });
+          folded = true;
         }
       }
 

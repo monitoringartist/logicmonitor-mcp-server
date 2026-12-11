@@ -42,8 +42,12 @@ export const PARAM_ALIAS_RULES: ParamAliasRule[] = [
   { canonical: 'dataSourceId', alias: 'datasourceId' },
   // Report task: the tool name implies `reportTaskId`.
   { canonical: 'taskId', alias: 'reportTaskId', appliesTo: (n) => n === 'get_report_task_result' },
-  // Diagnostic remediation: the rest of the toolset uses `deviceId` for a host.
+  // Diagnostic remediation: accept `deviceId` (toolset convention) and `hostId` (OpenAPI query param).
   { canonical: 'resourceId', alias: 'deviceId', appliesTo: (n) => n.startsWith('get_diagnostic_remediation') },
+  { canonical: 'resourceId', alias: 'hostId', appliesTo: (n) => n === 'get_diagnostic_remediation_results' },
+  // Diagnostic/remediation execution: OpenAPI body uses `hostId`; also accept `deviceId` / `resourceId`.
+  { canonical: 'hostId', alias: 'deviceId', appliesTo: (n) => n === 'execute_diagnosticsource' || n === 'execute_remediation' },
+  { canonical: 'hostId', alias: 'resourceId', appliesTo: (n) => n === 'execute_diagnosticsource' || n === 'execute_remediation' },
   // AppliesTo function: the tool name implies `appliesToFunctionId`.
   { canonical: 'functionId', alias: 'appliesToFunctionId', appliesTo: (n) => n.includes('applies_to_function') },
   // Alert rule: the tool name implies `alertRuleId`.

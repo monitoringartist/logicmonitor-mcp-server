@@ -6,8 +6,12 @@
 import { describe, it, expect, jest } from '@jest/globals';
 import {
   getLogicMonitorTools,
+  getAllDeclaredLogicMonitorTools,
   getExperimentalToolNames,
   isExperimentalTool,
+  applyExperimentalToolOverrides,
+  getExperimentalToolOverrides,
+  getShadowingExperimentalTool,
 } from '../tools.js';
 import { LogicMonitorHandlers } from './index.js';
 import { createMockClient } from '../fixtures-helpers.js';
@@ -45,11 +49,53 @@ describe('Experimental MCP tools', () => {
       expect(isExperimentalTool('list_resources')).toBe(false);
     });
 
+    it('disables matching non-exp_ standard tools (search_logs) when exp_ tools are enabled', () => {
+      const stableAll = getLogicMonitorTools(false, false);
+      const stableReadOnly = getLogicMonitorTools(true, false);
+      const allWithExp = getLogicMonitorTools(false, true);
+      const readOnlyWithExp = getLogicMonitorTools(true, true);
+
+      // Standard search_logs is present when experimental tools are disabled
+      expect(stableAll.map(t => t.name)).toContain('search_logs');
+      expect(stableReadOnly.map(t => t.name)).toContain('search_logs');
+
+      // When experimental tools are enabled, exp_search_logs replaces search_logs
+      expect(allWithExp.map(t => t.name)).toContain('exp_search_logs');
+      expect(allWithExp.map(t => t.name)).not.toContain('search_logs');
+      expect(readOnlyWithExp.map(t => t.name)).toContain('exp_search_logs');
+      expect(readOnlyWithExp.map(t => t.name)).not.toContain('search_logs');
+
+      // Override helpers report the disabled standard tool
+      expect(getExperimentalToolOverrides(false)).toEqual([
+        { disabledTool: 'search_logs', experimentalTool: 'exp_search_logs' },
+      ]);
+      expect(getShadowingExperimentalTool('search_logs')).toBe('exp_search_logs');
+      expect(getShadowingExperimentalTool('list_resources')).toBeUndefined();
+      expect(getShadowingExperimentalTool('exp_search_logs')).toBeUndefined();
+
+      // Respects enabledToolNames allowlist when exp_search_logs is not included
+      expect(getExperimentalToolOverrides(false, ['get_resource', 'search_logs'])).toEqual([]);
+      expect(getShadowingExperimentalTool('search_logs', false, ['get_resource', 'search_logs'])).toBeUndefined();
+      expect(getExperimentalToolOverrides(false, ['search_logs', 'exp_search_logs'])).toEqual([
+        { disabledTool: 'search_logs', experimentalTool: 'exp_search_logs' },
+      ]);
+
+      // applyExperimentalToolOverrides removes shadowed standard tools and reports overrides
+      const allDeclared = getAllDeclaredLogicMonitorTools(false);
+      expect(allDeclared.map(t => t.name)).toEqual(expect.arrayContaining(['search_logs', 'exp_search_logs']));
+      const applied = applyExperimentalToolOverrides(allDeclared);
+      expect(applied.tools.map(t => t.name)).toContain('exp_search_logs');
+      expect(applied.tools.map(t => t.name)).not.toContain('search_logs');
+      expect(applied.overrides).toEqual([
+        { disabledTool: 'search_logs', experimentalTool: 'exp_search_logs' },
+      ]);
+    });
+
     it('declares valid schema and read-only annotations on exp_search_logs without custom auth details', () => {
       const tool = getLogicMonitorTools(false, true).find(t => t.name === 'exp_search_logs');
       expect(tool).toBeDefined();
       expect(tool?.annotations).toEqual({
-        title: '[Experimental] Search logs',
+        title: '[Experimental] Search/query logs',
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -117,6 +163,39 @@ describe('Experimental MCP tools', () => {
         code: ErrorCodes.INSUFFICIENT_PERMISSIONS,
       });
       expect(client.translateLogQuery).not.toHaveBeenCalled();
+    });
+
+    it('rejects standard search_logs calls when exp_search_logs is enabled', async () => {
+      const client = createMockClient({
+        searchLogsV3: jest.fn(async () => ({ items: [] })),
+      });
+      const handlers = new LogicMonitorHandlers(client, { enableExperimentalTools: true });
+
+      await expect(
+        handlers.handleToolCall('search_logs', { query: 'error' }),
+      ).rejects.toMatchObject({
+        name: 'MCPError',
+        code: ErrorCodes.INVALID_PARAMETERS,
+        details: expect.objectContaining({
+          toolName: 'search_logs',
+          replacedBy: 'exp_search_logs',
+        }),
+      });
+      expect(client.searchLogsV3).not.toHaveBeenCalled();
+    });
+
+    it('allows standard search_logs calls when enabledTools excludes exp_search_logs', async () => {
+      const client = createMockClient({
+        searchLogsV3: jest.fn(async () => ({ items: [] })),
+      });
+      const handlers = new LogicMonitorHandlers(client, {
+        enableExperimentalTools: true,
+        enabledTools: ['search_logs'],
+      });
+
+      const res = await handlers.handleToolCall('search_logs', { query: 'error' });
+      expect(res).toEqual({ items: [] });
+      expect(client.searchLogsV3).toHaveBeenCalled();
     });
 
     it('dispatches exp_translate_log_query to client.translateLogQuery when enableExperimentalTools is true', async () => {

@@ -8,7 +8,7 @@
  */
 
 import crypto from 'crypto';
-import { describe, it, expect } from '@jest/globals';
+import { describe, it, expect, jest } from '@jest/globals';
 import {
   registerClient,
   getClient,
@@ -23,6 +23,7 @@ import {
   storePendingAuthorization,
   consumePendingAuthorization,
   cleanupExpired,
+  startOAuthCleanup,
   PendingAuthorization,
 } from './oauth-as.js';
 
@@ -211,5 +212,27 @@ describe('oauth-as: cleanupExpired', () => {
     cleanupExpired();
     // Still valid → consumable.
     expect(consumeRefreshToken(token)).not.toBeNull();
+  });
+
+  it('prunes revoked refresh tokens past the 24h grace period and runs periodic cleanup', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const token = issueRefreshToken({ clientId: 'mcp-client', scope: 'mcp:tools', user: USER });
+      // Consume to mark revoked
+      expect(consumeRefreshToken(token)).not.toBeNull();
+
+      // Advance past 24h revoked grace period + start periodic cleanup
+      jest.advanceTimersByTime(25 * 60 * 60 * 1000);
+      const timer = startOAuthCleanup(1000);
+      jest.advanceTimersByTime(1000);
+      clearInterval(timer);
+
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('[oauth-as] cleanup:'));
+    } finally {
+      errorSpy.mockRestore();
+      jest.useRealTimers();
+    }
   });
 });

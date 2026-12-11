@@ -25,4 +25,24 @@ export const miscToolHandlers: ToolHandlerMap = {
       offset: args.offset,
     });
   },
+
+  'list_tenants': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.listTenants({ fields: args.fields });
+  },
+
+  'create_tenant_registration': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    const body: Record<string, unknown> = { tenantName: args.tenantName };
+    if (args.description !== undefined) body.description = args.description;
+    return await client.createTenantRegistration(body);
+  },
+
+  'get_tenant_registration': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.getTenantRegistration(args.registrationId, { fields: args.fields });
+  },
+
+  'update_tenant_registration': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    const body: Record<string, unknown> = { tenantName: args.tenantName };
+    if (args.description !== undefined) body.description = args.description;
+    return await client.updateTenantRegistration(args.registrationId, body);
+  },
 };

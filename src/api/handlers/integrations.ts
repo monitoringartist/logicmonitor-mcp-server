@@ -42,4 +42,46 @@ export const integrationsToolHandlers: ToolHandlerMap = {
   'delete_integration': async ({ client, args }: ToolHandlerContext): Promise<any> => {
     return await client.deleteIntegration(args.integrationId);
   },
+
+  'create_ansible_integration': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.createAnsibleIntegration(args.config || {});
+  },
+
+  'get_ansible_integration': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.getAnsibleIntegration(args.integrationId, { fields: args.fields });
+  },
+
+  'update_ansible_integration': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.updateAnsibleIntegration(args.integrationId, args.config || {});
+  },
+
+  'execute_action_tool': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    const body: Record<string, unknown> = {
+      hostId: args.hostId,
+      integrationId: args.integrationId,
+      playbookId: args.playbookId,
+    };
+    if (args.alertId !== undefined) body.alertId = args.alertId;
+    if (args.hostAnsiblePlaybookId !== undefined) body.hostAnsiblePlaybookId = args.hostAnsiblePlaybookId;
+    if (args.triggerType !== undefined) body.triggerType = args.triggerType;
+    return await client.executeActionTool(body);
+  },
+
+  'list_resource_action_tools': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.listResourceActionTools(args.deviceId, { fields: args.fields });
+  },
+
+  'search_action_tool_executions': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    const body: Record<string, unknown> = {
+      hostId: args.hostId,
+      playbookId: args.playbookId,
+    };
+    if (args.integrationId !== undefined) body.integrationId = args.integrationId;
+    if (args.executionId !== undefined) body.executionId = args.executionId;
+    if (args.alertId !== undefined) body.alertId = args.alertId;
+    if (args.executionStatus !== undefined) body.executionStatus = args.executionStatus;
+    if (args.startTime !== undefined) body.startTime = args.startTime;
+    if (args.endTime !== undefined) body.endTime = args.endTime;
+    return await client.searchActionToolExecutions(body);
+  },
 };

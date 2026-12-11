@@ -77,6 +77,8 @@ export class CollectorsClient extends BaseClient {
     useEA?: boolean;
     monitorOthers?: boolean;
     token?: string;
+    archType?: string;
+    cpAgent?: boolean;
   }): { url: string; collectorId: number; osAndArch: string; downloadInstructions: string; note: string } {
     if (osAndArch === undefined || osAndArch === null || String(osAndArch).trim() === '') {
       throw new LogicMonitorApiError(

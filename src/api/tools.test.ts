@@ -150,6 +150,7 @@ describe('getLogicMonitorTools', () => {
 
       expect(openWorld).toEqual([
         'discover_azure_subscriptions',
+        'execute_action_tool',
         'execute_debug_command',
         'execute_diagnosticsource',
         'execute_remediation',
@@ -651,6 +652,11 @@ describe('getLogicMonitorTools', () => {
           'list_collector_upgrade_history',
           'list_collector_log_files',
           'list_collector_group_collectors',
+          'list_otel_metric_names',
+          'list_otel_metric_labels',
+          'list_otel_metric_label_values',
+          'list_resource_action_tools',
+          'list_tenants',
         ];
         if (!paginationExempt.includes(tool.name)) {
           expect(properties).toHaveProperty('size');
@@ -679,6 +685,11 @@ describe('getLogicMonitorTools', () => {
           'list_collector_upgrade_history',
           'list_collector_log_files',
           'list_collector_group_collectors',
+          'list_otel_metric_names',
+          'list_otel_metric_labels',
+          'list_otel_metric_label_values',
+          'list_resource_action_tools',
+          'list_tenants',
         ];
         if (!filterExempt.includes(tool.name)) {
           expect(properties).toHaveProperty('filter');
@@ -810,8 +821,8 @@ describe('getLogicMonitorTools', () => {
       // Should have at least 50 tools (comprehensive API coverage)
       expect(allTools.length).toBeGreaterThanOrEqual(50);
 
-      // Should have fewer than 400 tools (reasonable upper bound; full API ~393 operations)
-      expect(allTools.length).toBeLessThan(400);
+      // Should have fewer than 450 tools (reasonable upper bound; full OpenAPI v3 ~411 operations)
+      expect(allTools.length).toBeLessThan(450);
     });
 
     it('should have at least 30% read-only tools', () => {
@@ -877,6 +888,9 @@ describe('getLogicMonitorTools', () => {
           'list_collector_upgrade_history',
           'list_collector_log_files',
           'list_collector_group_collectors',
+          'list_otel_metric_names',
+          'list_otel_metric_labels',
+          'list_otel_metric_label_values',
         ];
         if (!listFieldsExempt.includes(tool.name)) {
           expect(properties).toHaveProperty('fields');
@@ -918,7 +932,6 @@ describe('getLogicMonitorTools', () => {
           'get_aws_account_id',
           'get_aws_external_id',
           'get_website_graph_by_name',
-          'get_diagnostic_remediation_sources',
           'get_diagnostic_remediation_results',
           'get_integration_audit_logs',
           'get_resource_group_cluster_alert_conf',
@@ -926,6 +939,9 @@ describe('getLogicMonitorTools', () => {
           'get_collector_download_token',
           'get_action_rule_status',
           'get_focus_cost_usage',
+          'get_service_insights_rule_metrics',
+          'get_service_insights_rule_datasources',
+          'get_service_insights_rule_stats',
         ];
         if (!fieldsExempt.includes(tool.name)) {
           expect(properties).toHaveProperty('fields');

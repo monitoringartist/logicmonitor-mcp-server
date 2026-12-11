@@ -193,4 +193,68 @@ export const logsourcesToolHandlers: ToolHandlerMap = {
       groupType: args.groupType,
     });
   },
+
+  'search_logs': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    const body: Record<string, unknown> = {};
+    if (args.isAsync !== undefined) body.isAsync = args.isAsync;
+    if (args.perPageCount !== undefined) body.perPageCount = args.perPageCount;
+    if (args.queryType !== undefined) body.queryType = args.queryType;
+    if (args.fields !== undefined) body.fields = args.fields;
+    if (args.query !== undefined || args.startAtMS !== undefined || args.endAtMS !== undefined) {
+      const filter: Record<string, unknown> = {};
+      if (args.query !== undefined) filter.query = args.query;
+      if (args.startAtMS !== undefined || args.endAtMS !== undefined) {
+        const range: Record<string, unknown> = {};
+        if (args.startAtMS !== undefined) range.startAtMS = args.startAtMS;
+        if (args.endAtMS !== undefined) range.endAtMS = args.endAtMS;
+        filter.range = range;
+      }
+      body.filter = filter;
+    }
+    return await client.searchLogsV3(body);
+  },
+
+  'poll_log_search': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.pollLogSearch(args.queryId);
+  },
+
+  'stop_log_search': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.stopLogSearch(args.queryId);
+  },
+
+  'export_log_alert_groups': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.exportLogAlertGroups({ ids: args.ids });
+  },
+
+  'import_log_alert_groups': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.importLogAlertGroups({ logAlertGroups: args.logAlertGroups });
+  },
+
+  'list_tracked_queries': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.listTrackedQueries({
+      size: args.size,
+      offset: args.offset,
+      filter: args.filter,
+      fields: args.fields,
+      autoPaginate: args.autoPaginate,
+    });
+  },
+
+  'get_tracked_query': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.getTrackedQuery(args.queryId, { fields: args.fields });
+  },
+
+  'create_tracked_query': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    const { config, ...rest } = args;
+    return await client.createTrackedQuery({ ...rest, ...(config || {}) });
+  },
+
+  'update_tracked_query': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    const { queryId, config, ...rest } = args;
+    return await client.updateTrackedQuery(queryId, { ...rest, ...(config || {}) });
+  },
+
+  'delete_tracked_query': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.deleteTrackedQuery(args.queryId);
+  },
 };

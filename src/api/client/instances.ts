@@ -295,4 +295,25 @@ export class InstancesClient extends BaseClient {
       this.cleanParams(params || {}),
     );
   }
+
+  // OpenTelemetry (OTel) Metrics Querying
+  async queryOtelMetrics(body: any) {
+    return this.request<LMResponse<any>>('POST', '/metrics/query', body);
+  }
+
+  async queryOtelMetricsRange(body: any) {
+    return this.request<LMResponse<any>>('POST', '/metrics/query-range', body);
+  }
+
+  async listOtelMetricNames(body: any = {}) {
+    return this.request<LMResponse<any>>('POST', '/metrics/metric-names', body);
+  }
+
+  async listOtelMetricLabels(body: any = {}) {
+    return this.request<LMResponse<any>>('POST', '/metrics/labels', body);
+  }
+
+  async listOtelMetricLabelValues(body: any) {
+    return this.request<LMResponse<any>>('POST', '/metrics/label-values', body);
+  }
 }

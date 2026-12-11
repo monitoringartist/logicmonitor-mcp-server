@@ -6,7 +6,7 @@
  * - RFC 6750 Section 3.1 (insufficient_scope error)
  */
 
-import { getLogicMonitorTools } from '../../api/tools.js';
+import { getAllDeclaredLogicMonitorTools } from '../../api/tools.js';
 
 /**
  * Scope definitions for MCP tools
@@ -398,6 +398,45 @@ export const TOOL_SCOPE_REQUIREMENTS: Record<string, string[]> = {
   'import_log_query_groups': ['mcp:tools', 'lm:write'],
   'get_focus_cost_usage': ['mcp:tools', 'lm:read'],
 
+  // OpenAPI v3 additions (Logs, OTel Metrics, Service Insights Rules, Ansible/Action Tools, Tenants)
+  'search_logs': ['mcp:tools', 'lm:read'],
+  'poll_log_search': ['mcp:tools', 'lm:read'],
+  'stop_log_search': ['mcp:tools', 'lm:write'],
+  'export_log_alert_groups': ['mcp:tools', 'lm:read'],
+  'import_log_alert_groups': ['mcp:tools', 'lm:write'],
+  'list_tracked_queries': ['mcp:tools', 'lm:read'],
+  'get_tracked_query': ['mcp:tools', 'lm:read'],
+  'create_tracked_query': ['mcp:tools', 'lm:write'],
+  'update_tracked_query': ['mcp:tools', 'lm:write'],
+  'delete_tracked_query': ['mcp:tools', 'lm:write'],
+  'query_otel_metrics': ['mcp:tools', 'lm:read'],
+  'query_otel_metrics_range': ['mcp:tools', 'lm:read'],
+  'list_otel_metric_names': ['mcp:tools', 'lm:read'],
+  'list_otel_metric_labels': ['mcp:tools', 'lm:read'],
+  'list_otel_metric_label_values': ['mcp:tools', 'lm:read'],
+  'list_service_insights_rules': ['mcp:tools', 'lm:read'],
+  'get_service_insights_rule': ['mcp:tools', 'lm:read'],
+  'create_service_insights_rule': ['mcp:tools', 'lm:write'],
+  'update_service_insights_rule': ['mcp:tools', 'lm:write'],
+  'delete_service_insights_rule': ['mcp:tools', 'lm:write'],
+  'get_service_insights_rule_metrics': ['mcp:tools', 'lm:read'],
+  'get_service_insights_rule_datasources': ['mcp:tools', 'lm:read'],
+  'get_service_insights_rule_stats': ['mcp:tools', 'lm:read'],
+  'preview_service_insights_rule_group_hierarchy': ['mcp:tools', 'lm:read'],
+  'preview_service_insights_rule_member_details': ['mcp:tools', 'lm:read'],
+  'preview_service_insights_rule_member_instances': ['mcp:tools', 'lm:read'],
+  'preview_service_insights_rule_services': ['mcp:tools', 'lm:read'],
+  'create_ansible_integration': ['mcp:tools', 'lm:write'],
+  'get_ansible_integration': ['mcp:tools', 'lm:read'],
+  'update_ansible_integration': ['mcp:tools', 'lm:write'],
+  'execute_action_tool': ['mcp:tools', 'lm:write'],
+  'list_resource_action_tools': ['mcp:tools', 'lm:read'],
+  'search_action_tool_executions': ['mcp:tools', 'lm:read'],
+  'list_tenants': ['mcp:tools', 'lm:read'],
+  'create_tenant_registration': ['mcp:tools', 'lm:write'],
+  'get_tenant_registration': ['mcp:tools', 'lm:read'],
+  'update_tenant_registration': ['mcp:tools', 'lm:write'],
+
   // Experimental tools (unofficial / internal LogicMonitor APIs)
   'exp_search_logs': ['mcp:tools', 'lm:read'],
   'exp_translate_log_query': ['mcp:tools', 'lm:read'],
@@ -420,7 +459,7 @@ let toolReadOnlyMap: Map<string, boolean> | null = null;
 function getToolReadOnlyHint(toolName: string): boolean | undefined {
   if (!toolReadOnlyMap) {
     toolReadOnlyMap = new Map<string, boolean>();
-    for (const tool of getLogicMonitorTools(false, true)) {
+    for (const tool of getAllDeclaredLogicMonitorTools(false)) {
       if (typeof tool.annotations?.readOnlyHint === 'boolean') {
         toolReadOnlyMap.set(tool.name, tool.annotations.readOnlyHint);
       }

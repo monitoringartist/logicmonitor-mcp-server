@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
-import { formatLogicMonitorFilter } from './filters.js';
+import { formatLogicMonitorFilter, autoFormatFilter } from './filters.js';
 
 describe('formatLogicMonitorFilter', () => {
   it('should handle empty/null/undefined filters', () => {
@@ -64,6 +64,20 @@ describe('formatLogicMonitorFilter', () => {
 
   it('should handle multiple values with pipe (OR within field)', () => {
     expect(formatLogicMonitorFilter('status:active|pending')).toBe('status:"active"|"pending"');
+    expect(formatLogicMonitorFilter('status:active|"pending"')).toBe('status:"active"|"pending"');
+  });
+
+  it('should not quote decimal numeric values', () => {
+    expect(formatLogicMonitorFilter('cpuUsage>99.5')).toBe('cpuUsage>99.5');
+  });
+});
+
+describe('autoFormatFilter', () => {
+  it('formats explicit filter expressions and falls back when searchFields is empty', () => {
+    expect(autoFormatFilter('status:active', ['name'])).toBe('status:"active"');
+    expect(autoFormatFilter('plain-term')).toBe('plain-term');
+    expect(autoFormatFilter('plain-term', [])).toBe('plain-term');
+    expect(autoFormatFilter('web', ['name', 'displayName'])).toBe('name~"*web*" || displayName~"*web*"');
   });
 });
 

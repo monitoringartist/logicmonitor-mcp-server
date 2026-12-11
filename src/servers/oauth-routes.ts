@@ -9,6 +9,7 @@ import { JWTValidator } from '../utils/core/jwt-validator.js';
 import {
   registerSession,
   registerRefreshCallback,
+  removeSession,
   TokenData,
 } from '../utils/core/token-refresh.js';
 import {
@@ -68,6 +69,7 @@ export interface OAuthRoutesDeps {
   loginLimiter: RequestHandler;
   ensureAuthenticated: RequestHandler;
   log: LoggerFn;
+  onLogout?: (sessionId: string) => void;
 }
 
 /**
@@ -83,6 +85,7 @@ export function registerOAuthRoutes(app: Express, deps: OAuthRoutesDeps): void {
     loginLimiter,
     ensureAuthenticated,
     log,
+    onLogout,
   } = deps;
 
   const scopeArray = oauthConfig.scope ? oauthConfig.scope.split(',') : undefined;
@@ -163,7 +166,12 @@ export function registerOAuthRoutes(app: Express, deps: OAuthRoutesDeps): void {
   );
 
   app.get('/logout', authLimiter, (req: Request, res: Response) => {
+    const sessionId = (req.session as any)?.id || req.sessionID;
     req.logout(() => {
+      if (sessionId) {
+        removeSession(sessionId);
+        onLogout?.(sessionId);
+      }
       res.redirect('/');
     });
   });

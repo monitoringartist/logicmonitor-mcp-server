@@ -1541,6 +1541,81 @@ describe('LogicMonitorHandlers', () => {
       await handlers.handleToolCall('execute_diagnosticsource', { config: { deviceId: 1 } });
       expect(mockClient.executeDiagnosticSource).toHaveBeenCalledWith({ deviceId: 1 });
     });
+
+    it('execute_diagnosticsource supports top-level OpenAPI v3 fields including includeOutput', async () => {
+      mockClient.executeDiagnosticSource.mockResolvedValue({ output: 'ok' } as never);
+      await handlers.handleToolCall('execute_diagnosticsource', {
+        hostId: 101,
+        diagnosticId: 202,
+        hostDiagnosticSourceId: 303,
+        alertId: 'LMA123',
+        includeOutput: true,
+        executionParams: { timeout: 30 },
+      });
+      expect(mockClient.executeDiagnosticSource).toHaveBeenCalledWith({
+        hostId: 101,
+        diagnosticId: 202,
+        hostDiagnosticSourceId: 303,
+        alertId: 'LMA123',
+        includeOutput: true,
+        executionParams: { timeout: 30 },
+      });
+    });
+
+    it('get_diagnostic_remediation_sources forwards OpenAPI v3 list params', async () => {
+      mockClient.getDiagnosticRemediationSources.mockResolvedValue({ items: [] } as never);
+      await handlers.handleToolCall('get_diagnostic_remediation_sources', {
+        resourceId: 42,
+        moduleType: 'diagnostic',
+        filter: 'name~Playbook',
+        sort: 'name',
+        fields: 'id,name',
+        size: 25,
+        offset: 0,
+        query: 'Playbook',
+      });
+      expect(mockClient.getDiagnosticRemediationSources).toHaveBeenCalledWith({
+        resourceId: 42,
+        alertId: undefined,
+        moduleType: 'diagnostic',
+        filter: 'name~Playbook',
+        sort: 'name',
+        fields: 'id,name',
+        size: 25,
+        offset: 0,
+        query: 'Playbook',
+        autoPaginate: undefined,
+      });
+    });
+
+    it('get_diagnostic_remediation_results forwards OpenAPI v3 filter and pagination params', async () => {
+      mockClient.getDiagnosticRemediationResults.mockResolvedValue({ items: [] } as never);
+      await handlers.handleToolCall('get_diagnostic_remediation_results', {
+        hostId: 42,
+        moduleType: 'diagnostic',
+        diagnosticSourceId: 9,
+        startTimeMs: 1700000000000,
+        endTimeMs: 1700003600000,
+        perPageCount: 20,
+        pageOffsetCount: 0,
+        cursor: 'abc',
+      });
+      expect(mockClient.getDiagnosticRemediationResults).toHaveBeenCalledWith({
+        hostId: 42,
+        alertId: undefined,
+        moduleType: 'diagnostic',
+        diagnosticSourceId: 9,
+        diagnosticSourceName: undefined,
+        remediationSourceId: undefined,
+        remediationSourceName: undefined,
+        startTimeMs: 1700000000000,
+        endTimeMs: 1700003600000,
+        perPageCount: 20,
+        pageOffsetCount: 0,
+        cursor: 'abc',
+        remediationCursor: undefined,
+      });
+    });
   });
 
   describe('AppliesTo Functions', () => {
@@ -1594,6 +1669,24 @@ describe('LogicMonitorHandlers', () => {
       mockClient.executeRemediation.mockResolvedValue({} as never);
       await handlers.handleToolCall('execute_remediation', { config: { alertId: 'x' } });
       expect(mockClient.executeRemediation).toHaveBeenCalledWith({ alertId: 'x' });
+    });
+
+    it('execute_remediation supports top-level OpenAPI v3 fields including includeOutput', async () => {
+      mockClient.executeRemediation.mockResolvedValue({ output: 'done' } as never);
+      await handlers.handleToolCall('execute_remediation', {
+        hostId: 101,
+        remediationId: 404,
+        hostRemediationSourceId: 505,
+        includeOutput: true,
+        executionParams: { dryRun: false },
+      });
+      expect(mockClient.executeRemediation).toHaveBeenCalledWith({
+        hostId: 101,
+        remediationId: 404,
+        hostRemediationSourceId: 505,
+        includeOutput: true,
+        executionParams: { dryRun: false },
+      });
     });
   });
 

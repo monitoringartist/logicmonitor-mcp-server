@@ -208,4 +208,50 @@ export class LogsourcesClient extends BaseClient {
       this.cleanParams(params || {}),
     );
   }
+
+  // Official API v3 Log Search
+  async searchLogsV3(body: any) {
+    return this.request<LMResponse<any>>('POST', '/log/search', body);
+  }
+
+  async pollLogSearch(queryId: string) {
+    return this.request<LMResponse<any>>('POST', `/log/search/${encodeURIComponent(queryId)}`);
+  }
+
+  async stopLogSearch(queryId: string) {
+    return this.request<LMResponse<any>>('DELETE', `/log/search/${encodeURIComponent(queryId)}`);
+  }
+
+  // Log Alert Groups export/import
+  async exportLogAlertGroups(params?: { ids?: string }) {
+    return this.request<LMResponse<any>>('GET', '/logpipelines/export', undefined, this.cleanParams(params || {}));
+  }
+
+  async importLogAlertGroups(body: any) {
+    return this.request<LMResponse<any>>('POST', '/logpipelines/import', body);
+  }
+
+  // Tracked Log Queries
+  async listTrackedQueries(params?: { size?: number; offset?: number; filter?: string; fields?: string; autoPaginate?: boolean }) {
+    const { autoPaginate = false, ...otherParams } = params || {};
+    const cleanedParams = this.cleanParams(otherParams);
+    if (autoPaginate) return this.paginateAll<any>('/tracked/log', cleanedParams);
+    return this.request<LMListResponse<any>>('GET', '/tracked/log', undefined, cleanedParams);
+  }
+
+  async getTrackedQuery(queryId: number, params?: { fields?: string }) {
+    return this.request<LMResponse<any>>('GET', `/tracked/log/${queryId}`, undefined, this.cleanParams(params || {}));
+  }
+
+  async createTrackedQuery(query: any) {
+    return this.request<LMResponse<any>>('POST', '/tracked/log', query);
+  }
+
+  async updateTrackedQuery(queryId: number, query: any) {
+    return this.request<LMResponse<any>>('PUT', `/tracked/log/${queryId}`, query);
+  }
+
+  async deleteTrackedQuery(queryId: number) {
+    return this.request<LMResponse<any>>('DELETE', `/tracked/log/${queryId}`);
+  }
 }

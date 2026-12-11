@@ -62,6 +62,8 @@ export const collectorsToolHandlers: ToolHandlerMap = {
       useEA: args.useEA,
       monitorOthers: args.monitorOthers,
       token: args.token,
+      archType: args.archType,
+      cpAgent: args.cpAgent,
     });
   },
 

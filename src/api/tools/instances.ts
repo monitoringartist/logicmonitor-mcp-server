@@ -822,4 +822,92 @@ export const instancesTools: Tool[] = [
     },
   },
 
+  // OpenTelemetry (OTel) Metrics
+  {
+    name: 'query_otel_metrics',
+    description: 'Query instant point-in-time OpenTelemetry (OTel) metrics data in LogicMonitor (LM) (`POST /metrics/query`).',
+    annotations: { title: 'Query OTel metrics', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'PromQL-style OTel metric query expression.' },
+        scopeIds: { type: 'array', items: { type: 'string' }, description: 'Scope IDs to evaluate the query against.' },
+        time: { type: 'number', description: 'Optional evaluation timestamp (epoch seconds).' },
+      },
+      additionalProperties: false,
+      required: ['query', 'scopeIds'],
+    },
+  },
+  {
+    name: 'query_otel_metrics_range',
+    description: 'Query time-series OpenTelemetry (OTel) metrics data over a range in LogicMonitor (LM) (`POST /metrics/query-range`).',
+    annotations: { title: 'Query OTel metrics range', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'PromQL-style OTel metric query expression.' },
+        scopeIds: { type: 'array', items: { type: 'string' }, description: 'Scope IDs to evaluate the query against.' },
+        start: { type: 'number', description: 'Range start timestamp (epoch seconds).' },
+        end: { type: 'number', description: 'Range end timestamp (epoch seconds).' },
+        step: { type: 'string', description: 'Optional query resolution step width (e.g. "60s", "5m").' },
+      },
+      additionalProperties: false,
+      required: ['query', 'scopeIds', 'start', 'end'],
+    },
+  },
+  {
+    name: 'list_otel_metric_names',
+    description: 'List OpenTelemetry (OTel) metric names in LogicMonitor (LM) (`POST /metrics/metric-names`).',
+    annotations: { title: 'List OTel metric names', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        contains: { type: 'string', description: 'Optional substring filter for metric names.' },
+        start: { type: 'number', description: 'Optional range start timestamp (epoch seconds).' },
+        end: { type: 'number', description: 'Optional range end timestamp (epoch seconds).' },
+        limit: { type: 'number', description: 'Optional maximum number of metric names to return.' },
+        scopeIds: { type: 'array', items: { type: 'string' }, description: 'Optional scope IDs.' },
+        filters: { type: 'object', additionalProperties: true, description: 'Optional label filter map.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_otel_metric_labels',
+    description: 'List OpenTelemetry (OTel) metric label names in LogicMonitor (LM) (`POST /metrics/labels`).',
+    annotations: { title: 'List OTel metric labels', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        metric: { type: 'string', description: 'Optional metric name to scope label discovery.' },
+        labelName: { type: 'string', description: 'Optional substring filter for label names.' },
+        start: { type: 'number', description: 'Optional range start timestamp (epoch seconds).' },
+        end: { type: 'number', description: 'Optional range end timestamp (epoch seconds).' },
+        limit: { type: 'number', description: 'Optional maximum number of labels to return.' },
+        scopeIds: { type: 'array', items: { type: 'string' }, description: 'Optional scope IDs.' },
+        filters: { type: 'object', additionalProperties: true, description: 'Optional label filter map.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_otel_metric_label_values',
+    description: 'List values for a specific OpenTelemetry (OTel) metric label in LogicMonitor (LM) (`POST /metrics/label-values`).',
+    annotations: { title: 'List OTel metric label values', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        key: { type: 'string', description: 'The label key whose values should be listed.' },
+        metric: { type: 'string', description: 'Optional metric name to scope label value discovery.' },
+        start: { type: 'number', description: 'Optional range start timestamp (epoch seconds).' },
+        end: { type: 'number', description: 'Optional range end timestamp (epoch seconds).' },
+        limit: { type: 'number', description: 'Optional maximum number of values to return.' },
+        scopeIds: { type: 'array', items: { type: 'string' }, description: 'Optional scope IDs.' },
+        filters: { type: 'object', additionalProperties: true, description: 'Optional label filter map.' },
+      },
+      additionalProperties: false,
+      required: ['key'],
+    },
+  },
+
 ];

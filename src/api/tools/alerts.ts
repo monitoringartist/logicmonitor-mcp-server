@@ -54,6 +54,10 @@ export const alertsTools: Tool[] = [
           description: 'Whether to include alert message details',
           default: true,
         },
+        isIncludeDeletedResourceOrWebsite: {
+          type: 'string',
+          description: 'When "false"/"no", exclude alerts for deleted resources or websites. When absent or "true"/"yes", include them.',
+        },
       },
       additionalProperties: false,
     },

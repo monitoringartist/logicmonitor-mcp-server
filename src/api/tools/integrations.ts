@@ -313,4 +313,101 @@ export const integrationsTools: Tool[] = [
     },
   },
 
+  // Ansible Playbook Integrations
+  {
+    name: 'create_ansible_integration',
+    description: 'Create an Ansible Playbook integration in LogicMonitor (LM) (`POST /setting/integrations/ansible`). Provide integration settings via "config".',
+    annotations: { title: 'Create Ansible integration', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        config: { type: 'object', additionalProperties: true, description: 'Ansible Playbook integration payload (name, type, description, extra, url, apiToken, collectorGroup, collector, etc.).' },
+      },
+      additionalProperties: false,
+      required: ['config'],
+    },
+  },
+  {
+    name: 'get_ansible_integration',
+    description: 'Get an Ansible Playbook integration by ID in LogicMonitor (LM) (`GET /setting/integrations/ansible/{id}`).',
+    annotations: { title: 'Get Ansible integration', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        integrationId: { type: 'number', description: 'The Ansible Playbook integration ID.' },
+        ...fieldsSchema,
+      },
+      additionalProperties: false,
+      required: ['integrationId'],
+    },
+  },
+  {
+    name: 'update_ansible_integration',
+    description: 'Update an Ansible Playbook integration by ID in LogicMonitor (LM) (`PUT /setting/integrations/ansible/{id}`). Provide updated settings via "config".',
+    annotations: { title: 'Update Ansible integration', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        integrationId: { type: 'number', description: 'The Ansible Playbook integration ID.' },
+        config: { type: 'object', additionalProperties: true, description: 'Updated Ansible Playbook integration payload.' },
+      },
+      additionalProperties: false,
+      required: ['integrationId', 'config'],
+    },
+  },
+
+  // Action Tools (Playbooks)
+  {
+    name: 'execute_action_tool',
+    description: 'Manually execute an action tool (Ansible playbook) for a resource/host in LogicMonitor (LM) (`POST /setting/actiontools/executeManually`).',
+    annotations: { title: 'Execute action tool', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        hostId: { type: 'number', description: 'Target resource/host ID.' },
+        integrationId: { type: 'number', description: 'Ansible integration ID.' },
+        playbookId: { type: 'number', description: 'Playbook ID to execute.' },
+        alertId: { type: 'string', description: 'Optional associated alert ID.' },
+        hostAnsiblePlaybookId: { type: 'number', description: 'Optional host-playbook association ID.' },
+        triggerType: { type: 'string', description: 'Optional trigger type.' },
+      },
+      additionalProperties: false,
+      required: ['hostId', 'integrationId', 'playbookId'],
+    },
+  },
+  {
+    name: 'list_resource_action_tools',
+    description: 'List action tools (Ansible playbooks) associated with a resource/host in LogicMonitor (LM) (`GET /setting/actiontools/{hostID}`).',
+    annotations: { title: 'List resource action tools', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        deviceId: { type: 'number', description: 'The resource/host ID.' },
+        ...fieldsSchema,
+      },
+      additionalProperties: false,
+      required: ['deviceId'],
+    },
+  },
+  {
+    name: 'search_action_tool_executions',
+    description: 'Search action tool (Ansible playbook) execution results in LogicMonitor (LM) (`POST /setting/actiontools/search`).',
+    annotations: { title: 'Search action tool executions', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        hostId: { type: 'number', description: 'Resource/host ID.' },
+        playbookId: { type: 'number', description: 'Playbook ID.' },
+        integrationId: { type: 'number', description: 'Optional integration ID.' },
+        executionId: { type: 'number', description: 'Optional execution ID.' },
+        alertId: { type: 'string', description: 'Optional alert ID.' },
+        executionStatus: { type: 'string', description: 'Optional execution status filter.' },
+        startTime: { type: 'number', description: 'Optional start time (epoch).' },
+        endTime: { type: 'number', description: 'Optional end time (epoch).' },
+      },
+      additionalProperties: false,
+      required: ['hostId', 'playbookId'],
+    },
+  },
+
 ];

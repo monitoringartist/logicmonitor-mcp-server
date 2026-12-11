@@ -7,7 +7,7 @@ Model Context Protocol (MCP) server for LogicMonitor - enables AI assistants to 
 [![npm version](https://badge.fury.io/js/logicmonitor-mcp-server.svg)](https://www.npmjs.com/package/logicmonitor-mcp-server)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.6-blue)](https://www.typescriptlang.org/)
-[![Node](https://img.shields.io/badge/node-%3E%3D18-green)](https://nodejs.org/)
+[![Node](https://img.shields.io/badge/node-%3E%3D22.12-green)](https://nodejs.org/)
 
 > [!IMPORTANT]
 > 
@@ -21,14 +21,14 @@ Model Context Protocol (MCP) server for LogicMonitor - enables AI assistants to 
 
 ## Features
 
-- **374 MCP Tools** for comprehensive LogicMonitor operations (195 read-only, 179 write) — **100% LogicMonitor API v3 (v246) coverage** (`PUT` endpoints are intentionally omitted where `PATCH` is available to minimize the number of MCP tools)
-- **Optional Experimental Tools** (disabled by default): Opt-in unofficial API v4 log tools (`exp_search_logs` and `exp_translate_log_query`) with dedicated portal session auth and automatic idle keepalive
-- **Unified Server**: Single server implementation supporting all transport modes (STDIO, SSE, HTTP)
-- **Multiple Transport Modes**: STDIO for local use, SSE/HTTP for remote access
+- **411 MCP Tools** for comprehensive LogicMonitor operations (219 read-only, 192 write) — **100% LogicMonitor OpenAPI v3 coverage** (`PUT` endpoints are intentionally omitted where `PATCH` is available to minimize the number of MCP tools)
+- **Optional Experimental Tools** (disabled by default): Opt-in unofficial API v4 log tools (`exp_search_logs` and `exp_translate_log_query`) with dedicated portal session auth and automatic idle keepalive. When enabled, any `exp_<name>` tool automatically disables the matching non-`exp_` standard tool (e.g., `exp_search_logs` disables `search_logs`) and logs this at startup
+- **Unified Server**: Single server implementation supporting all transport modes (STDIO, SSE, Streamable HTTP) on MCP TypeScript SDK v2 (supports protocol `2026-07-28` and `2025-*` clients)
+- **Multiple Transport Modes**: STDIO for local use, SSE/HTTP (stateless by default) for remote access
 - **Flexible Authentication**: No auth (dev), bearer token, or OAuth/OIDC
 - **CSRF Protection**: Automatic CSRF protection for session-based authentication
 - **Read-Only Mode**: Safe monitoring without modification capabilities (enabled by default)
-- **Strict `fields` Validation**: Field selectors on canonical list/get tools are validated against the LogicMonitor Swagger v3 spec, so a typo'd field name returns a clear error with suggestions instead of being silently dropped
+- **Strict `fields` Validation**: Field selectors on canonical list/get tools are validated against the LogicMonitor OpenAPI v3 spec (Swagger v3 also supported), so a typo'd field name returns a clear error with suggestions instead of being silently dropped
 - **Flexible Configuration**: CLI flags, environment variables, or `.env` file
 - **Debug Logging**: JSON or human-readable formats with detailed request/response logging
 - **Tool Filtering**: Enable specific tools or disable search functionality
@@ -224,6 +224,8 @@ npm start -- --lm-company mycompany --lm-bearer-token "your-token"
 | `--address <host:port>` | `MCP_ADDRESS` | `localhost:3000` | Server address for SSE/HTTP transports |
 | `--base-path <path>` | `MCP_BASE_PATH` | - | Base path for the server |
 | `--endpoint-path <path>` | `MCP_ENDPOINT_PATH` | `/mcp` | Endpoint path for streamable-http |
+| `--stateless-http` / `--stateful-http` | `MCP_STATELESS_HTTP` | `true` | Stateless Streamable HTTP mode (default: `true`; set `MCP_STATELESS_HTTP=false` or `--stateful-http` for stateful `Mcp-Session-Id` sessions) |
+| - | `EXPRESS_TRUST_PROXY` | `loopback, linklocal, uniquelocal` | Express `trust proxy` setting for reverse-proxy deployments (set `false` or `0` to disable, or a hop count like `1`) |
 
 ### TLS Configuration (streamable-http transport only)
 
@@ -246,20 +248,22 @@ npm start -- --lm-company mycompany --lm-bearer-token "your-token"
 
 | Flag | Environment Variable | Default | Description |
 |------|---------------------|---------|-------------|
-| `--enabled-tools <list>` | `MCP_ENABLED_TOOLS` | all | Comma-separated list of enabled tools |
+| `--enabled-tools <list>` | `MCP_ENABLED_TOOLS` | all | Comma-separated list of enabled tools. Supports the `@readonly` preset to expand to all read-only tools (e.g. `@readonly,execute_diagnosticsource` with `MCP_READ_ONLY=false`) |
 | `--read-only` | `MCP_READ_ONLY` | `true` | Enable only read-only tools (safer). Set `MCP_READ_ONLY=false` to enable write operations |
-| `--enable-experimental-tools` | `MCP_ENABLE_EXPERIMENTAL_TOOLS` | `false` | Enable experimental MCP tools (`exp_search_logs`, `exp_translate_log_query`). Experimental tools rely on unofficial/internal LogicMonitor APIs that are **not officially supported by LogicMonitor** and may change or stop working at any time. Requires experimental portal auth (`LM_JSESSIONID` or `LM_USERNAME` + `LM_PASSWORD`); the server refuses to start if enabled without it |
+| `--enable-experimental-tools` | `MCP_ENABLE_EXPERIMENTAL_TOOLS` | `false` | Enable experimental MCP tools (`exp_search_logs`, `exp_translate_log_query`). Experimental tools rely on unofficial/internal LogicMonitor APIs that are **not officially supported by LogicMonitor** and may change or stop working at any time. Requires experimental portal auth (`LM_JSESSIONID` or `LM_USERNAME` + `LM_PASSWORD`); the server refuses to start if enabled without it. When an `exp_<name>` tool is enabled, its matching non-`exp_` standard tool (e.g., `search_logs`) is automatically disabled and logged at startup |
 | `--collapse-tools-level-1` | `MCP_COLLAPSE_TOOLS_LEVEL_1` | `false` | Collapse per-verb CRUD tools (`list_`/`get_`/`create_`/`update_`/`delete_`/`import_`) into single `manage_<resource>` tools that take an `operation` parameter. Reduces the advertised tool count so large tool sets are easier for AI agents. Honors read-only mode (write operations are rejected at call time) |
-| `--collapse-tools-level-2` | `MCP_COLLAPSE_TOOLS_LEVEL_2` | `false` | Additionally fold leaf tools (sub-collection reads, data/graph/history endpoints, and actions such as `acknowledge_*`) into the matching parent `manage_<resource>` tool as extra `<verb>_<remainder>` operations, reducing the tool count further. Requires `--collapse-tools-level-1` |
+| `--collapse-tools-level-2` | `MCP_COLLAPSE_TOOLS_LEVEL_2` | `false` | Additionally fold leaf tools (sub-collection reads, data/graph/history endpoints, and actions such as `acknowledge_*`, `preview_*`, `export_*`, `restart_*`, `trigger_*`, and `*_action`) into the matching parent `manage_<resource>` tool as extra operations, reducing the tool count further. Requires `--collapse-tools-level-1` |
 
 #### Tool Count Reduction
 
-Collapsing reduces the number of advertised tools, which makes large tool sets easier for AI agents to select from. Approximate counts:
+Collapsing reduces the number of advertised tools, which makes large tool sets easier for AI agents to select from. Current counts:
 
 | Mode | Base | Level 1 | Level 2 |
 |------|-----:|--------:|--------:|
-| Full (read-write) | 374 | 161 | 102 |
-| Read-only | 195 | 138 | 88 |
+| Full (read-write) | 411 | 186 | 110 |
+| Read-only | 219 | 160 | 98 |
+| Full + Experimental (`exp_*`) | 412 | 187 | 111 |
+| Read-only + Experimental (`exp_*`) | 220 | 161 | 99 |
 
 > Level 2 is additive on top of level 1 and requires it to be enabled. No tool functionality is lost when collapsing: the original operations remain available through the consolidated `manage_<resource>` tools via the `operation` parameter.
 
@@ -388,7 +392,8 @@ Response includes:
   "transport": {
     "mode": "both",
     "http": true,
-    "sse": true
+    "sse": true,
+    "stateless": true
   }
 }
 ```
@@ -467,7 +472,14 @@ npm start
 ```bash
 # Enable specific tools only
 npm start -- --enabled-tools "list_resources,get_resource,list_alerts,get_alert"
+
+# Enable all read-only tools PLUS specific write/action tools (e.g. DiagnosticSource execution)
+export MCP_READ_ONLY=false
+export MCP_ENABLED_TOOLS="@readonly,execute_diagnosticsource"
+npm start
 ```
+
+> **Tip:** The `@readonly` preset expands to all read-only tools (including read-only experimental tools when `--enable-experimental-tools` is enabled). Pair it with `MCP_READ_ONLY=false` whenever you want read-only monitoring plus a small set of explicitly allowed write/execution tools such as `execute_diagnosticsource` or `acknowledge_alert`. Keeping `MCP_READ_ONLY=true` always blocks write tools, even if listed in `MCP_ENABLED_TOOLS`.
 
 ### Experimental Log Tools (`exp_search_logs` & `exp_translate_log_query`)
 
@@ -525,7 +537,7 @@ npm run start:http
 
 ## Available Tools
 
-The server provides 374 tools for comprehensive LogicMonitor operations (**100% LogicMonitor API v3 (v246) coverage**). Where the LogicMonitor API defines both `PUT` (full replace) and `PATCH` (partial update) for the same resource, `PUT` is intentionally omitted in favor of `PATCH` to minimize the number of MCP tools. Tools are categorized by functionality and marked as **read-only** (safe) or **write** (modifies data).
+The server provides **411 official tools** (219 read-only, 192 write) for comprehensive LogicMonitor operations (**100% LogicMonitor OpenAPI v3 coverage**), plus **2 optional experimental tools** (`exp_search_logs`, `exp_translate_log_query`) disabled by default. Where the LogicMonitor API defines both `PUT` (full replace) and `PATCH` (partial update) for the same resource, `PUT` is intentionally omitted in favor of `PATCH` to minimize the number of MCP tools. Tools are categorized by functionality and marked as **read-only** (safe) or **write** (modifies data).
 
 Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `destructiveHint` (deletes or overwrites existing data), `idempotentHint` (repeating the call has no further effect), and `openWorldHint` (reaches systems outside the LM portal, such as cloud provider APIs or monitored hosts). Collapsed `manage_<resource>` tools take the riskiest value of their operations.
 
@@ -655,14 +667,12 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 ### Dashboards & Reporting
 
 **Read-Only:**
-- `clone_dashboard_group` - Clone a dashboard group (optionally recursive)
-- `create_dashboard_group` - Create a dashboard group
-- `delete_dashboard_group` - Delete a dashboard group
 - `link_dashboard` - Generate direct link to dashboard in LM UI
 - `get_dashboard` - Get dashboard details
 - `get_dashboard_group` - Get dashboard group details
 - `get_report` - Get report details
 - `get_report_group` - Get report group details
+- `get_report_task_result` - Get the status/output of an on-demand report run
 - `get_widget` - Get widget configuration details
 - `get_widget_data` - Get a widget's rendered data (optionally for a time range)
 - `list_dashboard_groups` - List dashboard groups
@@ -671,20 +681,22 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 - `list_report_groups` - List report groups
 - `list_reports` - List all reports
 - `list_widgets` - List dashboard widgets across all dashboards
-- `update_dashboard_group` - Update a dashboard group
 
 **Write Operations:**
+- `clone_dashboard_group` - Clone a dashboard group (optionally recursive)
 - `create_dashboard` - Create new dashboard
+- `create_dashboard_group` - Create a dashboard group
 - `create_report` - Create a new report
 - `create_report_group` - Create report group
 - `create_widget` - Add a widget to a dashboard
 - `delete_dashboard` - Delete dashboard
+- `delete_dashboard_group` - Delete a dashboard group
 - `delete_report` - Delete a report
 - `delete_report_group` - Delete report group
 - `delete_widget` - Delete a widget
 - `generate_report` - Run a report on demand (async; returns taskId)
-- `get_report_task_result` - Get the status/output of an on-demand report run
 - `update_dashboard` - Modify dashboard
+- `update_dashboard_group` - Update a dashboard group
 - `update_report` - Modify a report
 - `update_report_group` - Modify report group
 - `update_widget` - Modify a widget
@@ -701,6 +713,7 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 - `get_collector_installer` - Get the installer download URL for a collector
 - `get_collector_log_file` - Get a specific collector log file
 - `get_collector_status_check` - Run a status check on a collector's services
+- `get_debug_command_result` - Get the output of a collector debug command
 - `get_netscan` - Get NetScan details
 - `get_topology` - Get network topology information
 - `list_collector_agent_log_levels` - List a collector's per-component log levels
@@ -711,6 +724,7 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 - `list_collector_versions` - List available collector versions
 - `list_collectors` - List monitoring collectors (agents)
 - `list_netscans` - List network discovery scans
+- `list_topologies` - List network topologies
 
 **Write Operations:**
 - `acknowledge_collector_down_alert` - Acknowledge a collector-down alert
@@ -722,7 +736,6 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 - `delete_collector_group` - Delete a collector group
 - `delete_netscan` - Delete netscan
 - `execute_debug_command` - Run a debug command on a collector (async; returns sessionId)
-- `get_debug_command_result` - Get the output of a collector debug command
 - `restart_collector` - Restart a collector
 - `trigger_collector_status_check` - Trigger an immediate collector status check
 - `update_collector` - Modify collector settings
@@ -733,8 +746,6 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 ### Website Monitoring
 
 **Read-Only:**
-- `create_website_group` - Create a website group
-- `delete_website_group` - Delete a website group (optionally with children)
 - `link_website` - Generate direct link to website in LM UI
 - `get_website` - Get website monitor details
 - `get_website_checkpoint_data` - Get raw monitoring data for a website checkpoint
@@ -749,28 +760,30 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 - `list_website_properties` - List properties for a website
 - `list_website_sdts` - List scheduled down times (SDTs) for a website
 - `list_websites` - List website monitors
-- `update_website_group` - Update a website group
 
 **Write Operations:**
 - `create_website` - Create new website monitor
+- `create_website_group` - Create a website group
 - `delete_website` - Delete website monitor
+- `delete_website_group` - Delete a website group (optionally with children)
 - `update_website` - Modify website monitor
+- `update_website_group` - Update a website group
 
-### Services (Business Logic)
+### Services & Service Insights
 
 **Read-Only:**
 - `get_service` - Get service details
 - `get_service_group` - Get service group details
 - `list_service_groups` - List service groups
 - `list_services` - List business services
+- `list_service_insights_rules` / `get_service_insights_rule` - Service Insights rules
+- `get_service_insights_rule_datasources` / `get_service_insights_rule_metrics` / `get_service_insights_rule_stats` - Service Insights rule datasources, metrics, and stats
+- `preview_service_insights_rule_group_hierarchy` / `preview_service_insights_rule_member_details` / `preview_service_insights_rule_member_instances` / `preview_service_insights_rule_services` - Preview Service Insights rule output
 
 **Write Operations:**
-- `create_service` - Create new business service
-- `create_service_group` - Create service group
-- `delete_service` - Delete service
-- `delete_service_group` - Delete service group
-- `update_service` - Modify service
-- `update_service_group` - Modify service group
+- `create_service` / `update_service` / `delete_service` - Manage business services
+- `create_service_group` / `update_service_group` / `delete_service_group` - Manage service groups
+- `create_service_insights_rule` / `update_service_insights_rule` / `delete_service_insights_rule` - Manage Service Insights rules
 
 ### Alert Configuration
 
@@ -791,39 +804,36 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 ### Integrations
 
 **Read-Only:**
+- `get_ansible_integration` - Get Ansible integration configuration
 - `get_integration` - Get integration details
 - `list_integrations` - List third-party integrations
 
 **Write Operations:**
+- `create_ansible_integration` / `update_ansible_integration` - Create or update Ansible integration
 - `create_integration` - Create new integration
 - `delete_integration` - Delete integration
 - `update_integration` - Modify integration
 
-### Administration & Security
+### Administration, Security & Tenants
 
 **Read-Only:**
-- `create_role` - Create a custom role with privileges
-- `delete_role` - Delete a role
 - `get_access_group` - Get access group details
 - `get_role` - Get role details
+- `get_tenant_registration` - Get tenant registration details
 - `get_user` - Get user details
 - `list_access_groups` - List access groups
 - `list_all_api_tokens` - List API tokens across all users
 - `list_api_tokens` - List API tokens for user
 - `list_roles` - List user roles
+- `list_tenants` - List managed tenants
 - `list_users` - List users/admins
-- `update_role` - Update a role (name, description, privileges)
 
 **Write Operations:**
-- `create_access_group` - Create access group
-- `create_api_token` - Issue an API token for a user
-- `create_user` - Create a user (admin) and assign roles
-- `delete_access_group` - Delete access group
-- `delete_api_token` - Revoke an API token
-- `delete_user` - Delete a user (admin)
-- `update_access_group` - Modify access group
-- `update_api_token` - Update an API token (note/status)
-- `update_user` - Update a user (admin)
+- `create_access_group` / `update_access_group` / `delete_access_group` - Manage access groups
+- `create_api_token` / `update_api_token` / `delete_api_token` - Manage API tokens
+- `create_role` / `update_role` / `delete_role` - Manage custom roles and privileges
+- `create_tenant_registration` / `update_tenant_registration` - Create or update tenant registration
+- `create_user` / `update_user` / `delete_user` - Manage users (admins)
 
 ### Settings & LogicModules
 
@@ -909,21 +919,31 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 - `list_cost_recommendation_categories` - List available recommendation categories
 - `list_cost_recommendations` - List cloud cost optimization recommendations (filter by `recommendationCategory`/`recommendationStatus`)
 
-### Log Management (Pipelines, Queries, Partitions)
+### Log Management (Search, Pipelines, Queries, Partitions)
 
 **Read-Only:**
-- `list_log_alert_groups` / `get_log_alert_group` - Log alert pipelines (groups)
+- `search_logs` / `poll_log_search` - Official REST API v3 log search & async result polling
+- `list_log_alert_groups` / `get_log_alert_group` / `export_log_alert_groups` - Log alert pipelines (groups)
 - `list_log_alerts` / `get_log_alert` - Log alerts (pipeline processors)
 - `list_log_partitions` / `get_log_partition` / `get_log_partition_retentions` - Log partitions
 - `list_log_query_groups` / `get_log_query_group` / `list_log_query_group_queries` / `list_log_query_groups_by_type` - Log query groups
+- `list_tracked_queries` / `get_tracked_query` - Tracked log queries
 - `list_tracked_query_groups` / `get_tracked_query_group` - Tracked query groups
 
 **Write Operations:**
+- `stop_log_search` - Stop a running API v3 log search query
 - `create_log_alert` / `update_log_alert` / `delete_log_alert` / `set_log_alert_status`
-- `create_log_alert_group` / `update_log_alert_group` / `delete_log_alert_group`
+- `create_log_alert_group` / `update_log_alert_group` / `delete_log_alert_group` / `import_log_alert_groups`
 - `create_log_partition` / `update_log_partition` / `delete_log_partition` / `log_partition_action`
 - `create_log_query_group` / `update_log_query_group` / `delete_log_query_group` / `import_log_query_groups` / `move_log_queries`
+- `create_tracked_query` / `update_tracked_query` / `delete_tracked_query`
 - `create_tracked_query_group` / `update_tracked_query_group` / `delete_tracked_query_group`
+
+### OpenTelemetry (OTel) Metrics
+
+**Read-Only:**
+- `list_otel_metric_names` / `list_otel_metric_labels` / `list_otel_metric_label_values` - Discover OpenTelemetry metric names, labels, and label values
+- `query_otel_metrics` / `query_otel_metrics_range` - Execute instant and range PromQL queries against OTel metrics
 
 ### Cloud Onboarding (AWS / Azure / GCP / SaaS)
 
@@ -934,7 +954,7 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 - `test_gcp_account` - Validate GCP credentials
 - `test_saas_account` - Validate SaaS account credentials
 
-### Diagnostics, Metrics & Account
+### Diagnostics, Action Tools, Metrics & Account
 
 **Read-Only:**
 - `get_configsource_update_reasons` - ConfigSource change-reason history
@@ -947,21 +967,23 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 - `get_metrics_summary` / `get_metrics_usage` - Push-metrics ingestion summary & usage
 - `get_website_graph_by_name` - Website graph data by graph name
 - `get_website_sdt_history` - Website SDT history
+- `list_resource_action_tools` / `search_action_tool_executions` - Action tools & execution history
 - `list_unmonitored_devices` - Discovered but unmonitored devices
 
 **Write Operations:**
 - `add_dns_mapping` - Add a DNS mapping
 - `escalate_alert` - Escalate an alert to the next stage
+- `execute_action_tool` - Execute an action tool
 - `map_unmap_module_to_access_group` - Map/unmap LogicModules to access groups
 - `update_default_dashboard` - Set the default dashboard preference
 
 ### Summary
 
-- **195 read-only tools** - Safe for production monitoring
-- **179 write tools** - Require caution (disabled by default with `--read-only`)
-- **374 total official tools** (**100% LogicMonitor API v3 (v246) coverage**; `PUT` endpoints are intentionally omitted where `PATCH` is available to minimize the number of MCP tools)
-- **Experimental tools** (disabled by default; enable via `--enable-experimental-tools` / `MCP_ENABLE_EXPERIMENTAL_TOOLS=true`):
-  - `exp_search_logs` *(read-only, unofficial API v4)* - Search LogicMonitor logs using LogicMonitor Query Language (LQL) (`raw`, `aggregate`, and `graph` queries, sync/async polling, cursor pagination). Not officially supported by LogicMonitor; may change or stop working at any time.
+- **219 read-only tools** - Safe for production monitoring
+- **192 write tools** - Require caution (disabled by default with `--read-only`)
+- **411 total official tools** (**100% LogicMonitor OpenAPI v3 coverage**; `PUT` endpoints are intentionally omitted where `PATCH` is available to minimize the number of MCP tools)
+- **2 optional experimental tools** (disabled by default; enable via `--enable-experimental-tools` / `MCP_ENABLE_EXPERIMENTAL_TOOLS=true`; when enabled, any `exp_<name>` tool automatically disables the matching non-`exp_` standard tool and logs this at startup — resulting in **412** active tools in full mode or **220** in read-only mode):
+  - `exp_search_logs` *(read-only, unofficial API v4 — disables standard `search_logs` when enabled)* - Search LogicMonitor logs using LogicMonitor Query Language (LQL) (`raw`, `aggregate`, and `graph` queries, sync/async polling, cursor pagination). Not officially supported by LogicMonitor; may change or stop working at any time.
   - `exp_translate_log_query` *(read-only, unofficial API v4)* - Translate a plain-English natural-language log query into LQL via Log Copilot (`POST /santaba/rest/log/query/english`), which can then be executed with `exp_search_logs`. Output is AI-generated (may require syntax/semantic review) and ignores time ranges (pass `startAtMS`/`endAtMS` separately to `exp_search_logs`). Not officially supported by LogicMonitor; may change or stop working at any time.
 
 ## Security Considerations
@@ -986,7 +1008,7 @@ export MCP_READ_ONLY=true
 npm start
 ```
 
-This disables all 179 write operations, leaving only 195 safe read-only tools.
+This disables all 192 write operations, leaving only 219 safe read-only tools.
 
 ### Authentication Setup
 
@@ -1113,15 +1135,15 @@ npm test               # Run the Jest suite (ESM via ts-jest)
 npm run test:coverage  # Run with coverage thresholds
 ```
 
-### Swagger-Derived Generators
+### OpenAPI / Swagger-Derived Generators
 
-Two committed modules are generated from the LogicMonitor Swagger v3 spec so the
-server and its tests stay in lock-step with the official API. Regenerate them
-after the API changes (both download the spec from LogicMonitor by default, or
-accept a local path argument):
+Two committed modules are generated from the LogicMonitor API v3 specification so the
+server and its tests stay in lock-step with the official API. `generate:field-schemas`
+reads `spec/lm-openapi-v3.json` by default (and also supports Swagger 2.0 via
+`--spec-type swagger` / `--spec <path>`):
 
 ```bash
-npm run generate:field-schemas   # -> src/api/field-schemas.ts (strict `fields` validation)
+npm run generate:field-schemas   # -> src/api/field-schemas.ts (strict `fields` validation, OpenAPI v3 default)
 npm run generate:fixtures        # -> src/api/fixtures.ts (schema-accurate test fixtures)
 ```
 

@@ -231,16 +231,16 @@ export function convertLMErrorToMCPError(error: LogicMonitorApiError, toolName: 
   }
   // Not found errors (404)
   else if (httpStatus === 404) {
-    if (toolName.includes('device') || toolName.includes('resource')) {
+    if (toolName.includes('group')) {
+      code = ErrorCodes.GROUP_NOT_FOUND;
+      suggestions = [...ErrorSuggestions.groupOperations];
+    } else if (toolName.includes('device') || toolName.includes('resource')) {
       code = ErrorCodes.DEVICE_NOT_FOUND;
       suggestions = [
         'Verify the device ID exists',
         'Check if the device was recently deleted',
         'Use list_resources to find the correct ID',
       ];
-    } else if (toolName.includes('group')) {
-      code = ErrorCodes.GROUP_NOT_FOUND;
-      suggestions = [...ErrorSuggestions.groupOperations];
     } else if (toolName.includes('alert')) {
       code = ErrorCodes.ALERT_NOT_FOUND;
       suggestions = [...ErrorSuggestions.alertOperations];
@@ -264,28 +264,28 @@ export function convertLMErrorToMCPError(error: LogicMonitorApiError, toolName: 
 
     // Add operation-specific suggestions
     if (toolName.includes('create')) {
-      if (toolName.includes('device') || toolName.includes('resource')) {
-        code = ErrorCodes.DEVICE_CREATE_FAILED;
-        suggestions = [...ErrorSuggestions.deviceCreate];
-      } else if (toolName.includes('group')) {
+      if (toolName.includes('group')) {
         code = ErrorCodes.GROUP_CREATE_FAILED;
         suggestions = [...ErrorSuggestions.groupOperations];
+      } else if (toolName.includes('device') || toolName.includes('resource')) {
+        code = ErrorCodes.DEVICE_CREATE_FAILED;
+        suggestions = [...ErrorSuggestions.deviceCreate];
       }
     } else if (toolName.includes('update')) {
-      if (toolName.includes('device') || toolName.includes('resource')) {
-        code = ErrorCodes.DEVICE_UPDATE_FAILED;
-        suggestions = [...ErrorSuggestions.deviceUpdate];
-      } else if (toolName.includes('group')) {
+      if (toolName.includes('group')) {
         code = ErrorCodes.GROUP_UPDATE_FAILED;
         suggestions = [...ErrorSuggestions.groupOperations];
+      } else if (toolName.includes('device') || toolName.includes('resource')) {
+        code = ErrorCodes.DEVICE_UPDATE_FAILED;
+        suggestions = [...ErrorSuggestions.deviceUpdate];
       }
     } else if (toolName.includes('delete')) {
-      if (toolName.includes('device') || toolName.includes('resource')) {
-        code = ErrorCodes.DEVICE_DELETE_FAILED;
-        suggestions = [...ErrorSuggestions.deviceDelete];
-      } else if (toolName.includes('group')) {
+      if (toolName.includes('group')) {
         code = ErrorCodes.GROUP_DELETE_FAILED;
         suggestions = [...ErrorSuggestions.groupOperations];
+      } else if (toolName.includes('device') || toolName.includes('resource')) {
+        code = ErrorCodes.DEVICE_DELETE_FAILED;
+        suggestions = [...ErrorSuggestions.deviceDelete];
       }
     } else if (toolName.includes('acknowledge_alert')) {
       code = ErrorCodes.ALERT_ACK_FAILED;

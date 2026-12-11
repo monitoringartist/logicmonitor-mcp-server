@@ -40,7 +40,18 @@ export const diagnosticsToolHandlers: ToolHandlerMap = {
   },
 
   'execute_diagnosticsource': async ({ client, args }: ToolHandlerContext): Promise<any> => {
-    return await client.executeDiagnosticSource(args.config || {});
+    const body: Record<string, any> = { ...(args.config || {}) };
+    if (args.hostId !== undefined && body.hostId === undefined) body.hostId = args.hostId;
+    if (args.diagnosticId !== undefined && body.diagnosticId === undefined) body.diagnosticId = args.diagnosticId;
+    if (args.hostDiagnosticSourceId !== undefined && body.hostDiagnosticSourceId === undefined) {
+      body.hostDiagnosticSourceId = args.hostDiagnosticSourceId;
+    }
+    if (args.alertId !== undefined && body.alertId === undefined) body.alertId = args.alertId;
+    if (args.includeOutput !== undefined && body.includeOutput === undefined) body.includeOutput = args.includeOutput;
+    if (args.executionParams !== undefined && body.executionParams === undefined) {
+      body.executionParams = args.executionParams;
+    }
+    return await client.executeDiagnosticSource(body);
   },
 
   'list_remediationsources': async ({ client, args }: ToolHandlerContext): Promise<any> => {
@@ -75,18 +86,50 @@ export const diagnosticsToolHandlers: ToolHandlerMap = {
   },
 
   'execute_remediation': async ({ client, args }: ToolHandlerContext): Promise<any> => {
-    return await client.executeRemediation(args.config || {});
+    const body: Record<string, any> = { ...(args.config || {}) };
+    if (args.hostId !== undefined && body.hostId === undefined) body.hostId = args.hostId;
+    if (args.remediationId !== undefined && body.remediationId === undefined) body.remediationId = args.remediationId;
+    if (args.hostRemediationSourceId !== undefined && body.hostRemediationSourceId === undefined) {
+      body.hostRemediationSourceId = args.hostRemediationSourceId;
+    }
+    if (args.alertId !== undefined && body.alertId === undefined) body.alertId = args.alertId;
+    if (args.includeOutput !== undefined && body.includeOutput === undefined) body.includeOutput = args.includeOutput;
+    if (args.executionParams !== undefined && body.executionParams === undefined) {
+      body.executionParams = args.executionParams;
+    }
+    return await client.executeRemediation(body);
   },
 
   'get_diagnostic_remediation_sources': async ({ client, args }: ToolHandlerContext): Promise<any> => {
     return await client.getDiagnosticRemediationSources({
-      resourceId: args.resourceId, alertId: args.alertId, moduleType: args.moduleType,
+      resourceId: args.resourceId,
+      alertId: args.alertId,
+      moduleType: args.moduleType,
+      filter: args.filter,
+      sort: args.sort,
+      fields: args.fields,
+      size: args.size,
+      offset: args.offset,
+      query: args.query,
+      autoPaginate: args.autoPaginate,
     });
   },
 
   'get_diagnostic_remediation_results': async ({ client, args }: ToolHandlerContext): Promise<any> => {
     return await client.getDiagnosticRemediationResults({
-      hostId: args.resourceId, alertId: args.alertId, moduleType: args.moduleType,
+      hostId: args.resourceId,
+      alertId: args.alertId,
+      moduleType: args.moduleType,
+      diagnosticSourceId: args.diagnosticSourceId,
+      diagnosticSourceName: args.diagnosticSourceName,
+      remediationSourceId: args.remediationSourceId,
+      remediationSourceName: args.remediationSourceName,
+      startTimeMs: args.startTimeMs,
+      endTimeMs: args.endTimeMs,
+      perPageCount: args.perPageCount,
+      pageOffsetCount: args.pageOffsetCount,
+      cursor: args.cursor,
+      remediationCursor: args.remediationCursor,
     });
   },
 };

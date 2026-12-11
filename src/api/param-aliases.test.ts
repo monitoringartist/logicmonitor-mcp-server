@@ -38,8 +38,12 @@ describe('param-aliases', () => {
       expect(normalizeToolArgs('get_resource', { reportTaskId: 't1' }).taskId).toBeUndefined();
     });
 
-    it('maps deviceId -> resourceId for diagnostic remediation tools', () => {
+    it('maps deviceId/hostId -> resourceId for diagnostic remediation tools and deviceId/resourceId -> hostId for execution tools', () => {
       expect(normalizeToolArgs('get_diagnostic_remediation_results', { deviceId: 1 }).resourceId).toBe(1);
+      expect(normalizeToolArgs('get_diagnostic_remediation_results', { hostId: 2 }).resourceId).toBe(2);
+      expect(normalizeToolArgs('execute_diagnosticsource', { deviceId: 3 }).hostId).toBe(3);
+      expect(normalizeToolArgs('execute_diagnosticsource', { resourceId: 4 }).hostId).toBe(4);
+      expect(normalizeToolArgs('execute_remediation', { deviceId: 5 }).hostId).toBe(5);
     });
 
     it('maps appliesToFunctionId -> functionId (matches tool name)', () => {

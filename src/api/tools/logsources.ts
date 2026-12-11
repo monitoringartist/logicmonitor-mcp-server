@@ -515,4 +515,157 @@ export const logsourcesTools: Tool[] = [
     },
   },
 
+  // Official API v3 Log Search
+  {
+    name: 'search_logs',
+    description: 'Start a log search query in LogicMonitor (LM) using the official REST API v3 (`POST /log/search`). ' +
+      'Supports raw, aggregate, and graph log queries with optional async execution and field selection. ' +
+      'If `isAsync` is true, use `poll_log_search` with the returned `queryId` to fetch results and `stop_log_search` to cancel.',
+    annotations: { title: 'Search logs', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Log query expression (LQL), e.g. "_partition=default error".' },
+        startAtMS: { type: 'number', description: 'Range start time in epoch milliseconds (e.g. 1700000000000).' },
+        endAtMS: { type: 'number', description: 'Range end time in epoch milliseconds (e.g. 1700003600000).' },
+        queryType: {
+          type: 'string',
+          enum: ['raw', 'aggregate', 'graph'],
+          description: 'Query type: "raw" (default), "aggregate", or "graph".',
+        },
+        perPageCount: { type: 'number', description: 'Number of results per page (e.g. 50, 300).' },
+        isAsync: { type: 'boolean', description: 'Whether the search runs asynchronously.' },
+        fields: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional list of log fields to include in the response.',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'poll_log_search',
+    description: 'Poll log search results for an existing query ID in LogicMonitor (LM) (`POST /log/search/{queryId}`).',
+    annotations: { title: 'Poll log search results', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        queryId: { type: 'string', description: 'The query ID returned by search_logs.' },
+      },
+      additionalProperties: false,
+      required: ['queryId'],
+    },
+  },
+  {
+    name: 'stop_log_search',
+    description: 'Stop a running log search query by query ID in LogicMonitor (LM) (`DELETE /log/search/{queryId}`).',
+    annotations: { title: 'Stop log search query', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        queryId: { type: 'string', description: 'The query ID of the log search to stop.' },
+      },
+      additionalProperties: false,
+      required: ['queryId'],
+    },
+  },
+
+  // Log Alert Groups Export / Import
+  {
+    name: 'export_log_alert_groups',
+    description: 'Export log alert groups from LogicMonitor (LM) (`GET /logpipelines/export`). Optionally filter by comma-separated group IDs.',
+    annotations: { title: 'Export log alert groups', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { type: 'string', description: 'Optional comma-separated list of log alert group IDs to export.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'import_log_alert_groups',
+    description: 'Import log alert groups into LogicMonitor (LM) (`POST /logpipelines/import`).',
+    annotations: { title: 'Import log alert groups', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        logAlertGroups: {
+          type: 'array',
+          items: { type: 'object', additionalProperties: true },
+          description: 'Array of log alert group objects to import.',
+        },
+      },
+      additionalProperties: false,
+      required: ['logAlertGroups'],
+    },
+  },
+
+  // Tracked Log Queries
+  {
+    name: 'list_tracked_queries',
+    description: 'List tracked log queries in LogicMonitor (LM) (`GET /tracked/log`).',
+    annotations: { title: 'List tracked queries', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: { ...paginationSchema, ...filterSchema, ...fieldsSchema },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_tracked_query',
+    description: 'Get a tracked log query by ID in LogicMonitor (LM) (`GET /tracked/log/{id}`).',
+    annotations: { title: 'Get tracked query', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        queryId: { type: 'number', description: 'The tracked query ID.' },
+        ...fieldsSchema,
+      },
+      additionalProperties: false,
+      required: ['queryId'],
+    },
+  },
+  {
+    name: 'create_tracked_query',
+    description: 'Create a tracked log query in LogicMonitor (LM) (`POST /tracked/log`). Provide the query payload via "config" (must include "version").',
+    annotations: { title: 'Create tracked query', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        config: { type: 'object', additionalProperties: true, description: 'Tracked log query payload (e.g. version, label, query, partitions, paused, associatedHostId, aggregate).' },
+      },
+      additionalProperties: false,
+      required: ['config'],
+    },
+  },
+  {
+    name: 'update_tracked_query',
+    description: 'Update (pause or resume) a tracked log query by ID in LogicMonitor (LM) (`PUT /tracked/log/{id}`). Provide the updated payload via "config".',
+    annotations: { title: 'Update tracked query', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        queryId: { type: 'number', description: 'The tracked query ID.' },
+        config: { type: 'object', additionalProperties: true, description: 'Updated tracked log query payload.' },
+      },
+      additionalProperties: false,
+      required: ['queryId', 'config'],
+    },
+  },
+  {
+    name: 'delete_tracked_query',
+    description: 'Delete a tracked log query by ID in LogicMonitor (LM) (`DELETE /tracked/log/{id}`).',
+    annotations: { title: 'Delete tracked query', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        queryId: { type: 'number', description: 'The tracked query ID.' },
+      },
+      additionalProperties: false,
+      required: ['queryId'],
+    },
+  },
+
 ];

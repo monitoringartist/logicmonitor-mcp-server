@@ -5,6 +5,8 @@
  * Environment variables take precedence over CLI flags
  */
 
+import { isValidLmCompany } from '../../api/client/base-client.js';
+
 export interface ServerConfig {
   // Transport options
   transport: 'stdio' | 'sse' | 'streamable-http';
@@ -156,7 +158,9 @@ export function parseConfig(): ServerConfig {
 
   // Tool configuration (env takes precedence)
   const enabledToolsStr = process.env.MCP_ENABLED_TOOLS || getFlag('', '--enabled-tools');
-  const enabledTools = enabledToolsStr ? enabledToolsStr.split(',').map(t => t.trim()) : undefined;
+  const enabledTools = enabledToolsStr
+    ? enabledToolsStr.split(',').map(t => t.trim()).filter(Boolean)
+    : undefined;
   const readOnly = process.env.MCP_READ_ONLY === 'false' ? false : (process.env.MCP_READ_ONLY === 'true' || hasFlag('', '--read-only') || true);
   const enableExperimentalTools =
     process.env.MCP_ENABLE_EXPERIMENTAL_TOOLS === 'false'
@@ -279,6 +283,12 @@ export function validateConfig(config: ServerConfig): void {
     console.error('   Option 3: Create .env file (see env.example)');
     console.error('');
     console.error('Run "npm start -- --help" for more information');
+    process.exit(1);
+  }
+
+  if (!isValidLmCompany(config.lmCompany)) {
+    console.error(`❌ Error: Invalid LM_COMPANY subdomain '${config.lmCompany}'`);
+    console.error('   Must be a single subdomain label (letters, digits, and hyphens only; e.g. "mycompany", not a full URL).');
     process.exit(1);
   }
 
@@ -467,7 +477,10 @@ DEBUG AND LOGGING:
                              Env: MCP_LOG_LEVEL
 
 TOOL CONFIGURATION:
-  --enabled-tools <list>     Comma-separated list of enabled tools
+  --enabled-tools <list>     Comma-separated list of enabled tools. Supports
+                             the @readonly preset to include all read-only tools
+                             (e.g. --enabled-tools "@readonly,execute_diagnosticsource"
+                             with MCP_READ_ONLY=false).
                              Default: all tools enabled
                              Env: MCP_ENABLED_TOOLS
 

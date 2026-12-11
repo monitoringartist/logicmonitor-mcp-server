@@ -38,4 +38,40 @@ export class IntegrationsClient extends BaseClient {
   async deleteIntegration(integrationId: number) {
     return this.request<LMResponse<any>>('DELETE', `/setting/integrations/${integrationId}`);
   }
+
+  // Ansible Playbook Integrations
+  async createAnsibleIntegration(integration: any) {
+    return this.request<LMResponse<any>>('POST', '/setting/integrations/ansible', integration);
+  }
+
+  async getAnsibleIntegration(integrationId: number, params?: { fields?: string }) {
+    return this.request<LMResponse<any>>(
+      'GET',
+      `/setting/integrations/ansible/${integrationId}`,
+      undefined,
+      this.cleanParams(params || {}),
+    );
+  }
+
+  async updateAnsibleIntegration(integrationId: number, integration: any) {
+    return this.request<LMResponse<any>>('PUT', `/setting/integrations/ansible/${integrationId}`, integration);
+  }
+
+  // Action Tools (Playbooks)
+  async executeActionTool(execution: any) {
+    return this.request<LMResponse<any>>('POST', '/setting/actiontools/executeManually', execution);
+  }
+
+  async listResourceActionTools(deviceId: number, params?: { fields?: string }) {
+    return this.request<LMResponse<any>>(
+      'GET',
+      `/setting/actiontools/${deviceId}`,
+      undefined,
+      this.cleanParams(params || {}),
+    );
+  }
+
+  async searchActionToolExecutions(query: any) {
+    return this.request<LMResponse<any>>('POST', '/setting/actiontools/search', query);
+  }
 }

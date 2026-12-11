@@ -73,4 +73,73 @@ export const servicesToolHandlers: ToolHandlerMap = {
   'delete_service_group': async ({ client, args }: ToolHandlerContext): Promise<any> => {
     return await client.deleteServiceGroup(args.groupId);
   },
+
+  'list_service_insights_rules': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.listServiceInsightsRules({
+      size: args.size,
+      offset: args.offset,
+      filter: args.filter,
+      fields: args.fields,
+      autoPaginate: args.autoPaginate,
+    });
+  },
+
+  'get_service_insights_rule': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.getServiceInsightsRule(args.ruleId, { fields: args.fields });
+  },
+
+  'create_service_insights_rule': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.createServiceInsightsRule(args.config || {});
+  },
+
+  'update_service_insights_rule': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.updateServiceInsightsRule(args.ruleId, args.config || {});
+  },
+
+  'delete_service_insights_rule': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.deleteServiceInsightsRule(args.ruleId);
+  },
+
+  'get_service_insights_rule_metrics': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.getServiceInsightsRuleMetricList(args.ruleId, {
+      size: args.size,
+      offset: args.offset,
+    });
+  },
+
+  'get_service_insights_rule_datasources': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.getServiceInsightsRuleReferredDatasources(args.ruleId, {
+      size: args.size,
+      offset: args.offset,
+    });
+  },
+
+  'get_service_insights_rule_stats': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.getServiceInsightsRuleStats(args.ruleId, {
+      size: args.size,
+      offset: args.offset,
+    });
+  },
+
+  'preview_service_insights_rule_group_hierarchy': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.previewServiceInsightsRuleGroupHierarchy(args.config || {});
+  },
+
+  'preview_service_insights_rule_member_details': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.previewServiceInsightsRuleMemberDetails(args.config || {}, {
+      selectedServiceDisplayName: args.selectedServiceDisplayName,
+    });
+  },
+
+  'preview_service_insights_rule_member_instances': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.previewServiceInsightsRuleMemberInstances(args.config || {}, {
+      selectedServiceDisplayName: args.selectedServiceDisplayName,
+    });
+  },
+
+  'preview_service_insights_rule_services': async ({ client, args }: ToolHandlerContext): Promise<any> => {
+    return await client.previewServiceInsightsRuleServices(args.config || {}, {
+      ruleId: args.ruleId,
+    });
+  },
 };

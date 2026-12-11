@@ -87,11 +87,41 @@ export class DiagnosticsClient extends BaseClient {
   }
 
   // Diagnostic Remediation
-  async getDiagnosticRemediationSources(params?: { resourceId?: number; alertId?: string; moduleType?: string }) {
-    return this.request<LMResponse<any>>('GET', '/setting/diagnosticRemediation/list', undefined, this.cleanParams(params || {}));
+  async getDiagnosticRemediationSources(params?: {
+    resourceId?: number;
+    alertId?: string;
+    moduleType?: string;
+    filter?: string;
+    sort?: string;
+    fields?: string;
+    size?: number;
+    offset?: number;
+    query?: string;
+    autoPaginate?: boolean;
+  }) {
+    const { autoPaginate = false, ...otherParams } = params || {};
+    const cleanedParams = this.cleanParams(otherParams);
+    if (autoPaginate) {
+      return this.paginateAll<any>('/setting/diagnosticRemediation/list', cleanedParams);
+    }
+    return this.request<LMResponse<any>>('GET', '/setting/diagnosticRemediation/list', undefined, cleanedParams);
   }
 
-  async getDiagnosticRemediationResults(params?: { hostId?: number; alertId?: string; moduleType?: string }) {
+  async getDiagnosticRemediationResults(params?: {
+    hostId?: number;
+    alertId?: string;
+    moduleType?: string;
+    diagnosticSourceId?: number;
+    diagnosticSourceName?: string;
+    remediationSourceId?: number;
+    remediationSourceName?: string;
+    startTimeMs?: number;
+    endTimeMs?: number;
+    perPageCount?: number;
+    pageOffsetCount?: number;
+    cursor?: string;
+    remediationCursor?: string;
+  }) {
     return this.request<LMResponse<any>>('GET', '/setting/diagnosticRemediation/executionResults', undefined, this.cleanParams(params || {}));
   }
 }

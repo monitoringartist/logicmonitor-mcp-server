@@ -8,8 +8,7 @@
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { LogicMonitorClient } from '../api/client.js';
 import { LogicMonitorHandlers } from '../api/handlers.js';
-import { getLogicMonitorTools } from '../api/tools.js';
-import { buildCollapsedTools } from '../api/tools/collapse.js';
+import { resolveServerTools } from '../api/tools.js';
 import { createServer } from './server.js';
 import { ServerConfig } from '../utils/core/cli-config.js';
 
@@ -40,6 +39,7 @@ export function runStdio(appConfig: ServerConfig, version: string): void {
       collapseToolsLevel2: appConfig.collapseToolsLevel2,
       readOnly: ONLY_READONLY_TOOLS,
       enableExperimentalTools: ENABLE_EXPERIMENTAL_TOOLS,
+      enabledTools: appConfig.enabledTools,
     });
     console.error('✅ LogicMonitor credentials configured');
   } else {
@@ -60,32 +60,33 @@ export function runStdio(appConfig: ServerConfig, version: string): void {
     }
   }
 
-  // Get filtered tools
-  let TOOLS = getLogicMonitorTools(ONLY_READONLY_TOOLS, ENABLE_EXPERIMENTAL_TOOLS);
+  // Resolve active tools via shared pipeline (readOnly, enabledTools, exp_ overrides, collapse)
+  const resolved = resolveServerTools({
+    readOnly: ONLY_READONLY_TOOLS,
+    enableExperimentalTools: ENABLE_EXPERIMENTAL_TOOLS,
+    enabledTools: appConfig.enabledTools,
+    collapseToolsLevel1: appConfig.collapseToolsLevel1,
+    collapseToolsLevel2: appConfig.collapseToolsLevel2,
+  });
+  const TOOLS = resolved.tools;
 
-  // Filter by enabled tools if specified
   if (appConfig.enabledTools && appConfig.enabledTools.length > 0) {
-    const originalCount = TOOLS.length;
-    TOOLS = TOOLS.filter(tool => appConfig.enabledTools!.includes(tool.name));
-    console.error(`ℹ️  Filtered tools by enabled tools list: ${originalCount} -> ${TOOLS.length} tools`);
-
-    if (TOOLS.length === 0) {
+    console.error(`ℹ️  Filtered tools by enabled tools list: ${resolved.candidateCount} -> ${resolved.preCollapseCount} tools`);
+    if (resolved.preCollapseCount === 0) {
       console.error('⚠️  No tools match the enabled tools list! Check your MCP_ENABLED_TOOLS configuration.');
     }
-
-    const knownToolNames = getLogicMonitorTools(ONLY_READONLY_TOOLS, ENABLE_EXPERIMENTAL_TOOLS).map(t => t.name);
-    const unknownTools = appConfig.enabledTools.filter(name => !knownToolNames.includes(name));
-    if (unknownTools.length > 0) {
-      console.error('⚠️  Unknown tools in enabled tools list:', unknownTools.join(', '));
+    if (resolved.unknownEnabledTools.length > 0) {
+      console.error('⚠️  Unknown tools in enabled tools list:', resolved.unknownEnabledTools.join(', '));
     }
   }
 
-  // Collapse per-verb tools into manage_<resource> tools if enabled
+  for (const override of resolved.overrides) {
+    console.error(`ℹ️  Disabled standard tool "${override.disabledTool}" because experimental tool "${override.experimentalTool}" is enabled`);
+  }
+
   if (appConfig.collapseToolsLevel1) {
-    const beforeCount = TOOLS.length;
-    TOOLS = buildCollapsedTools(TOOLS, { level2: appConfig.collapseToolsLevel2 }).tools;
     const levelLabel = appConfig.collapseToolsLevel2 ? 'level 1+2' : 'level 1';
-    console.error(`ℹ️  Collapsed tools (${levelLabel}): ${beforeCount} -> ${TOOLS.length} tools`);
+    console.error(`ℹ️  Collapsed tools (${levelLabel}): ${resolved.preCollapseCount} -> ${TOOLS.length} tools`);
   }
 
   // Start the STDIO server using MCP SDK v2 serveStdio (supports both 2026-07-28 and 2025-era clients)

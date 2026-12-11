@@ -783,6 +783,15 @@ describe('CLI Configuration Parser', () => {
       ).toBe(true);
     });
 
+    it('should fail validation when LM_COMPANY is not a valid subdomain label', () => {
+      config.lmCompany = 'evil.example.com/path';
+
+      validateConfig(config);
+
+      expect(process.exit).toHaveBeenCalledWith(1);
+      expect(consoleErrors.some(e => e.includes('Invalid LM_COMPANY subdomain'))).toBe(true);
+    });
+
     it('should fail validation when LM company is missing', () => {
       config.lmCompany = '';
       

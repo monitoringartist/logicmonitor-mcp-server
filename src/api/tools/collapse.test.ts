@@ -299,6 +299,16 @@ describe('buildCollapsedTools', () => {
       expect(tools.map(t => t.name)).toContain('get_unrelated_thing');
       expect(consumed.has('get_unrelated_thing')).toBe(false);
     });
+
+    it('handles bare CRUD prefix names and missing descriptions safely', () => {
+      const custom: Tool[] = [
+        { name: 'list_', description: 'Bare prefix', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
+        { name: 'list_widgets', description: '', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
+        { name: 'get_widget', description: undefined as any, inputSchema: { type: 'object', properties: { id: { type: 'number' } }, required: ['id'] }, annotations: { readOnlyHint: true } },
+      ];
+      const { tools } = buildCollapsedTools(custom);
+      expect(tools.map(t => t.name)).toEqual(['list_', 'manage_widget']);
+    });
   });
 
   describe('against the real tool set', () => {
@@ -379,6 +389,71 @@ describe('buildCollapsedTools', () => {
       for (const consumedName of level2.consumed.keys()) {
         expect(advertisedNames.has(consumedName)).toBe(false);
       }
+
+      // Expanded Level 2 folding: preview, export, restart, trigger, plural parent, and _action suffix
+      expect(level2.consumed.get('preview_service_insights_rule_group_hierarchy')).toEqual({
+        manageName: 'manage_service_insights_rule',
+        operation: 'preview_group_hierarchy',
+      });
+      expect(level2.consumed.get('preview_service_insights_rule_services')).toEqual({
+        manageName: 'manage_service_insights_rule',
+        operation: 'preview_services',
+      });
+      expect(level2.consumed.get('log_partition_action')).toEqual({
+        manageName: 'manage_log_partition',
+        operation: 'action',
+      });
+      expect(level2.consumed.get('export_log_alert_groups')).toEqual({
+        manageName: 'manage_log_alert_group',
+        operation: 'export',
+      });
+      expect(level2.consumed.get('import_log_alert_groups')).toEqual({
+        manageName: 'manage_log_alert_group',
+        operation: 'import',
+      });
+      expect(level2.consumed.get('import_log_query_groups')).toEqual({
+        manageName: 'manage_log_query_group',
+        operation: 'import',
+      });
+      expect(level2.consumed.get('list_log_query_groups_by_type')).toEqual({
+        manageName: 'manage_log_query_group',
+        operation: 'list_by_type',
+      });
+      expect(level2.consumed.get('restart_collector')).toEqual({
+        manageName: 'manage_collector',
+        operation: 'restart',
+      });
+      expect(level2.consumed.get('trigger_collector_status_check')).toEqual({
+        manageName: 'manage_collector',
+        operation: 'trigger_status_check',
+      });
+      expect(level2.consumed.get('get_resources_delta')).toEqual({
+        manageName: 'manage_resource',
+        operation: 'get_delta',
+      });
+    });
+
+    it('singularizes -es/-ss nouns and pluralizes sibilant nouns for Level 2 matching', () => {
+      const customTools = [
+        makeTool('list_batches', true),
+        makeTool('get_batch', true),
+        makeTool('get_batches_status', true),
+        makeTool('list_access', true),
+        makeTool('get_access', true),
+      ];
+      const collapsed = buildCollapsedTools(customTools, { level2: true });
+      expect(collapsed.consumed.get('list_batches')).toEqual({
+        manageName: 'manage_batch',
+        operation: 'list',
+      });
+      expect(collapsed.consumed.get('get_batches_status')).toEqual({
+        manageName: 'manage_batch',
+        operation: 'get_status',
+      });
+      expect(collapsed.consumed.get('list_access')).toEqual({
+        manageName: 'manage_access',
+        operation: 'list',
+      });
     });
   });
 });

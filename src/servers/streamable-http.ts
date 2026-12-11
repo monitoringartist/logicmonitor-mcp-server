@@ -32,21 +32,68 @@ import crypto from 'crypto';
 
 const ISO_DATE_VERSION_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+export interface InMemoryEventStoreOptions {
+  /** Maximum number of events retained across all streams (FIFO eviction). Default: 10000. */
+  maxEvents?: number;
+  /** Maximum age of retained events in milliseconds. Default: 30 minutes. */
+  ttlMs?: number;
+}
+
 /**
- * Simple in-memory EventStore implementing MCP SDK v2's `EventStore` interface
+ * Bounded in-memory EventStore implementing MCP SDK v2's `EventStore` interface
  * for Streamable HTTP SSE resumability (`Last-Event-ID`) in stateful mode.
+ *
+ * Applies both a TTL and a maximum entry cap (FIFO eviction) so long-lived
+ * stateful HTTP servers cannot leak memory unboundedly.
  */
 export class InMemoryEventStore implements EventStore {
-  private readonly events = new Map<string, { streamId: string; message: JSONRPCMessage }>();
+  private readonly events = new Map<
+    string,
+    { streamId: string; message: JSONRPCMessage; createdAt: number }
+  >();
+  private readonly maxEvents: number;
+  private readonly ttlMs: number;
   private counter = 0;
 
+  constructor(options: InMemoryEventStoreOptions = {}) {
+    this.maxEvents = options.maxEvents ?? 10_000;
+    this.ttlMs = options.ttlMs ?? 30 * 60 * 1000;
+  }
+
+  /** Number of currently stored events (for diagnostics/testing). */
+  get size(): number {
+    return this.events.size;
+  }
+
+  private prune(now: number = Date.now()): void {
+    const cutoff = now - this.ttlMs;
+    for (const [eventId, entry] of this.events) {
+      if (entry.createdAt < cutoff) {
+        this.events.delete(eventId);
+      } else {
+        // Insertion order is monotonic with createdAt
+        break;
+      }
+    }
+    while (this.events.size > this.maxEvents) {
+      const oldestKey = this.events.keys().next().value;
+      if (oldestKey === undefined) {
+        break;
+      }
+      this.events.delete(oldestKey);
+    }
+  }
+
   async storeEvent(streamId: string, message: JSONRPCMessage): Promise<string> {
+    const now = Date.now();
     const eventId = `${streamId}_${++this.counter}_${crypto.randomBytes(4).toString('hex')}`;
-    this.events.set(eventId, { streamId, message });
+    this.events.set(eventId, { streamId, message, createdAt: now });
+    this.prune(now);
     return eventId;
   }
 
   async getStreamIdForEventId(eventId: string): Promise<string | undefined> {
+    this.prune();
     return this.events.get(eventId)?.streamId;
   }
 
@@ -54,6 +101,7 @@ export class InMemoryEventStore implements EventStore {
     lastEventId: string,
     { send }: { send: (eventId: string, message: JSONRPCMessage) => Promise<void> },
   ): Promise<string> {
+    this.prune();
     const target = this.events.get(lastEventId);
     if (!target) {
       return '';

@@ -8,6 +8,7 @@ export class AlertsClient extends BaseClient {
     filter?: string;
     fields?: string;
     needMessage?: boolean;
+    isIncludeDeletedResourceOrWebsite?: string;
     autoPaginate?: boolean;
   }) {
     const { autoPaginate = false, ...otherParams } = params || {};

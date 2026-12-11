@@ -7,7 +7,7 @@
  * 1C. Server CallToolRequestSchema MCPError -> isError: true handling
  */
 
-import { describe, it, expect, jest } from '@jest/globals';
+import { describe, it, expect, jest, beforeAll, afterAll } from '@jest/globals';
 import express from 'express';
 import http from 'http';
 import { AddressInfo } from 'net';
@@ -35,6 +35,16 @@ function stopExpressApp(server: http.Server): Promise<void> {
 }
 
 describe('MCP Transport & Protocol Fixes', () => {
+  let errorSpy: jest.SpiedFunction<typeof console.error>;
+
+  beforeAll(() => {
+    errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterAll(() => {
+    errorSpy.mockRestore();
+  });
+
   describe('1A. Legacy SSE Message Routing', () => {
     it('routes POST /mcp/message?sessionId=... to the active SSEServerTransport and returns JSON-RPC responses over SSE', async () => {
       const app = express();

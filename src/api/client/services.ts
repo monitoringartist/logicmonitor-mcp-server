@@ -106,4 +106,99 @@ export class ServicesClient extends BaseClient {
   async deleteServiceGroup(groupId: number) {
     return this.request<LMResponse<any>>('DELETE', `/device/groups/${groupId}`);
   }
+
+  // Service Insights Rules
+  async listServiceInsightsRules(params?: {
+    size?: number;
+    offset?: number;
+    filter?: string;
+    fields?: string;
+    autoPaginate?: boolean;
+  }) {
+    const { autoPaginate = false, ...otherParams } = params || {};
+    const cleanedParams = this.cleanParams(otherParams);
+    if (autoPaginate) {
+      return this.paginateAll<any>('/serviceinsights/rules', cleanedParams);
+    }
+    return this.request<LMListResponse<any>>('GET', '/serviceinsights/rules', undefined, cleanedParams);
+  }
+
+  async getServiceInsightsRule(ruleId: string, params?: { fields?: string }) {
+    return this.request<LMResponse<any>>(
+      'GET',
+      `/serviceinsights/rules/${encodeURIComponent(ruleId)}`,
+      undefined,
+      this.cleanParams(params || {}),
+    );
+  }
+
+  async createServiceInsightsRule(rule: any) {
+    return this.request<LMResponse<any>>('POST', '/serviceinsights/rules', rule);
+  }
+
+  async updateServiceInsightsRule(ruleId: string, rule: any) {
+    return this.request<LMResponse<any>>('PUT', `/serviceinsights/rules/${encodeURIComponent(ruleId)}`, rule);
+  }
+
+  async deleteServiceInsightsRule(ruleId: string) {
+    return this.request<LMResponse<any>>('DELETE', `/serviceinsights/rules/${encodeURIComponent(ruleId)}`);
+  }
+
+  async getServiceInsightsRuleMetricList(ruleId: string, params?: { size?: number; offset?: number }) {
+    return this.request<LMResponse<any>>(
+      'GET',
+      `/serviceinsights/rules/${encodeURIComponent(ruleId)}/metricList`,
+      undefined,
+      this.cleanParams(params || {}),
+    );
+  }
+
+  async getServiceInsightsRuleReferredDatasources(ruleId: string, params?: { size?: number; offset?: number }) {
+    return this.request<LMResponse<any>>(
+      'GET',
+      `/serviceinsights/rules/${encodeURIComponent(ruleId)}/referreddatasources`,
+      undefined,
+      this.cleanParams(params || {}),
+    );
+  }
+
+  async getServiceInsightsRuleStats(ruleId: string, params?: { size?: number; offset?: number }) {
+    return this.request<LMResponse<any>>(
+      'GET',
+      `/serviceinsights/rules/${encodeURIComponent(ruleId)}/stats`,
+      undefined,
+      this.cleanParams(params || {}),
+    );
+  }
+
+  async previewServiceInsightsRuleGroupHierarchy(rule: any) {
+    return this.request<LMResponse<any>>('POST', '/serviceinsights/rules/preview/grouphierarchy', rule);
+  }
+
+  async previewServiceInsightsRuleMemberDetails(rule: any, params?: { selectedServiceDisplayName?: string }) {
+    return this.request<LMResponse<any>>(
+      'POST',
+      '/serviceinsights/rules/preview/servicememberdetails',
+      rule,
+      this.cleanParams(params || {}),
+    );
+  }
+
+  async previewServiceInsightsRuleMemberInstances(rule: any, params?: { selectedServiceDisplayName?: string }) {
+    return this.request<LMResponse<any>>(
+      'POST',
+      '/serviceinsights/rules/preview/servicememberinstancedetails',
+      rule,
+      this.cleanParams(params || {}),
+    );
+  }
+
+  async previewServiceInsightsRuleServices(rule: any, params?: { ruleId?: string }) {
+    return this.request<LMResponse<any>>(
+      'POST',
+      '/serviceinsights/rules/preview/services',
+      rule,
+      this.cleanParams(params || {}),
+    );
+  }
 }

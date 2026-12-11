@@ -29,6 +29,7 @@ export const alertsToolHandlers: ToolHandlerMap = {
       filter: filter,
       fields: args.fields,
       needMessage: args.needMessage,
+      isIncludeDeletedResourceOrWebsite: args.isIncludeDeletedResourceOrWebsite,
       autoPaginate: args.autoPaginate,
     });
 
