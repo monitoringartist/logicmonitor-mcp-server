@@ -16,6 +16,8 @@ import crypto from 'crypto';
  */
 export class SSEServerTransport implements Transport {
   public readonly sessionId: string;
+  public readonly ownerId?: string;
+  public readonly serverSessionId?: string;
   private readonly _endpoint: string;
   private readonly _res: Response;
   private _started = false;
@@ -25,10 +27,12 @@ export class SSEServerTransport implements Transport {
   onerror?: (error: Error) => void;
   onmessage?: (message: JSONRPCMessage) => void;
 
-  constructor(endpoint: string, res: Response) {
+  constructor(endpoint: string, res: Response, options?: { ownerId?: string; serverSessionId?: string }) {
     this._endpoint = endpoint;
     this._res = res;
     this.sessionId = crypto.randomUUID();
+    this.ownerId = options?.ownerId;
+    this.serverSessionId = options?.serverSessionId;
   }
 
   async start(): Promise<void> {
@@ -109,6 +113,7 @@ export interface SSESessionCallbacks {
   getOrCreateServer: (sessionId: string) => SSEServerInfo;
   messageEndpoint?: string;
   transports?: Map<string, SSEServerTransport>;
+  ownerId?: string;
 }
 
 /**
@@ -123,17 +128,20 @@ export async function handleSSEConnection(
   res: Response,
   callbacks: SSESessionCallbacks,
 ): Promise<void> {
-  // Get session ID (allow custom logic or default to crypto)
+  // Get session ID (allow custom logic or default to cryptographically strong UUID)
   const sessionId = callbacks.getSessionId
     ? callbacks.getSessionId(req)
-    : (req.session as any)?.id || crypto.randomBytes(8).toString('hex');
+    : (req.session as any)?.id || crypto.randomUUID();
 
   // Get or create server using callback
   const serverInfo = callbacks.getOrCreateServer(sessionId);
 
-  // Create SSE transport
+  // Create SSE transport bound to the authenticated owner
   const messageEndpoint = callbacks.messageEndpoint || '/mcp/message';
-  const transport = new SSEServerTransport(messageEndpoint, res);
+  const transport = new SSEServerTransport(messageEndpoint, res, {
+    ownerId: callbacks.ownerId,
+    serverSessionId: sessionId,
+  });
   callbacks.transports?.set(transport.sessionId, transport);
 
   try {
@@ -173,6 +181,10 @@ export async function handleSSEMessage(
   req: Request,
   res: Response,
   transports: Map<string, SSEServerTransport>,
+  options?: {
+    requesterId?: string;
+    onAuthorizedMessage?: (transport: SSEServerTransport) => void;
+  },
 ): Promise<void> {
   const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
   if (!sessionId) {
@@ -192,5 +204,14 @@ export async function handleSSEMessage(
     return;
   }
 
+  if (transport.ownerId && options?.requesterId && transport.ownerId !== options.requesterId) {
+    res.status(403).json({
+      error: 'forbidden',
+      error_description: 'SSE session belongs to a different authenticated principal',
+    });
+    return;
+  }
+
+  options?.onAuthorizedMessage?.(transport);
   await transport.handlePostMessage(req, res, req.body);
 }

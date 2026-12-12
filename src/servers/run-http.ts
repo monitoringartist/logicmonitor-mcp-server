@@ -27,10 +27,33 @@ import { configureOAuthStrategy } from '../utils/core/oauth-strategy.js';
 import { getJWTValidator, isJWT } from '../utils/core/jwt-validator.js';
 import { ScopeManager } from '../utils/core/scope-manager.js';
 import { startOAuthCleanup } from '../utils/core/oauth-as.js';
-import { ServerConfig } from '../utils/core/cli-config.js';
+import { parseServerAddress, ServerConfig } from '../utils/core/cli-config.js';
 import { createHttpLogger, escapeHtml, LogFormat, LogLevel, LoggerFn } from './logger.js';
 import { registerOAuthRoutes } from './oauth-routes.js';
 import { registerMcpRoutes, McpRoutesHandle } from './mcp-routes.js';
+
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+function extractHostnameFromHeader(rawHost: string): string | null {
+  const trimmed = rawHost.trim().toLowerCase();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('[')) {
+    const end = trimmed.indexOf(']');
+    return end !== -1 ? trimmed.slice(0, end + 1) : null;
+  }
+  const colonIdx = trimmed.indexOf(':');
+  return colonIdx === -1 ? trimmed : trimmed.slice(0, colonIdx);
+}
+
+function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      LOOPBACK_HOSTNAMES.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
 
 const DEFAULT_BODY_LIMIT = '1mb';
 const DEFAULT_SESSION_SCOPE_MAX_ENTRIES = 10_000;
@@ -177,11 +200,12 @@ export function createHttpApp(
     console.error('');
   }
 
-  const addressParts = appConfig.address.split(':');
-  const HOST = addressParts[0] || 'localhost';
-  const PORT = addressParts[1] ? parseInt(addressParts[1], 10) : 3000;
+  const { host: HOST, port: PORT } = parseServerAddress(appConfig.address);
+  const formattedHost = HOST.includes(':') ? `[${HOST}]` : HOST;
+  const useTLS = !!(appConfig.tlsCertFile && appConfig.tlsKeyFile);
+  const protocolScheme = useTLS ? 'https' : 'http';
 
-  const BASE_URL = process.env.BASE_URL || `http://${HOST}:${PORT}`;
+  const BASE_URL = process.env.BASE_URL || `${protocolScheme}://${formattedHost}:${PORT}`;
   const TRANSPORT_MODE = (process.env.TRANSPORT_MODE || 'both') as 'http-only' | 'sse-only' | 'both';
   const MCP_ENDPOINT_PATH = appConfig.endpointPath;
   const MCP_BEARER_TOKEN = appConfig.mcpBearerToken;
@@ -208,15 +232,33 @@ export function createHttpApp(
     configureOAuthStrategy(oauthConfig);
   }
 
-  const jwtValidator = getJWTValidator({
-    issuer: BASE_URL,
-    audience: BASE_URL,
-    expiresIn: 3600,
-    algorithm: 'HS256',
-  });
+  // Only enable JWT Bearer validation when OAuth is configured.
+  const jwtValidator = oauthConfig
+    ? getJWTValidator({
+      issuer: BASE_URL,
+      audience: BASE_URL,
+      expiresIn: 3600,
+      algorithm: 'HS256',
+    })
+    : undefined;
 
   const app = express();
   app.disable('x-powered-by');
+
+  const isProduction = process.env.NODE_ENV === 'production';
+  const useSecureCookies = isProduction || useTLS || BASE_URL.startsWith('https://');
+
+  // Baseline HTTP security headers
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+    if (useSecureCookies) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
 
   const rawTrustProxy = process.env.EXPRESS_TRUST_PROXY?.trim();
   if (!rawTrustProxy) {
@@ -228,6 +270,57 @@ export function createHttpApp(
   } else {
     const numeric = Number(rawTrustProxy);
     app.set('trust proxy', Number.isInteger(numeric) && numeric > 0 ? numeric : rawTrustProxy);
+  }
+
+  // DNS rebinding protection: validate the Host header when bound to loopback,
+  // a specific host, or when ALLOWED_HOSTS / BASE_URL is explicitly configured.
+  const explicitAllowedHosts = process.env.ALLOWED_HOSTS?.split(',').map(h => h.trim().toLowerCase()).filter(Boolean) || [];
+  let baseUrlHostname: string | undefined;
+  let baseUrlOrigin: string | undefined;
+  try {
+    const parsedBase = new URL(BASE_URL);
+    baseUrlHostname = parsedBase.hostname.toLowerCase();
+    baseUrlOrigin = parsedBase.origin;
+  } catch {
+    // Ignore unparseable BASE_URL
+  }
+
+  const hostLower = HOST.toLowerCase();
+  const isWildcardBind = hostLower === '0.0.0.0' || hostLower === '::' || hostLower === '[::]';
+  const isLoopbackBind = LOOPBACK_HOSTNAMES.has(hostLower);
+  const enforceHostCheck =
+    explicitAllowedHosts.length > 0 ||
+    isLoopbackBind ||
+    !isWildcardBind ||
+    Boolean(process.env.BASE_URL && baseUrlHostname);
+
+  if (enforceHostCheck) {
+    const allowedHostnames = new Set<string>([
+      ...explicitAllowedHosts,
+      ...(baseUrlHostname ? [baseUrlHostname] : []),
+      ...(isLoopbackBind ? ['localhost', '127.0.0.1', '[::1]', '::1'] : []),
+      ...(!isWildcardBind ? [hostLower, '127.0.0.1', 'localhost', '[::1]', '::1'] : ['127.0.0.1', 'localhost', '[::1]', '::1']),
+    ]);
+
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      const hostHeader = req.headers.host;
+      if (!hostHeader) {
+        return res.status(400).json({ error: 'invalid_host', error_description: 'Missing Host header' });
+      }
+      const reqHostname = extractHostnameFromHeader(hostHeader);
+      const normalized = reqHostname?.replace(/^\[|\]$/g, '');
+      if (!reqHostname || (!allowedHostnames.has(reqHostname) && (!normalized || !allowedHostnames.has(normalized)))) {
+        log('warn', 'Rejected request with disallowed Host header (DNS rebinding protection)', {
+          host: hostHeader,
+          path: req.path,
+        });
+        return res.status(403).json({
+          error: 'invalid_host',
+          error_description: 'Host header is not allowed',
+        });
+      }
+      return next();
+    });
   }
 
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -256,9 +349,8 @@ export function createHttpApp(
     next();
   });
 
-  // CORS configuration - fail closed in production
+  // Strict Origin validation (MCP Streamable HTTP / SSE security requirement) + CORS
   const allowedOrigins = process.env.ALLOWED_ORIGINS?.split(',').map(o => o.trim()).filter(Boolean) || [];
-  const isProduction = process.env.NODE_ENV === 'production';
   const allowAllOrigins = allowedOrigins.includes('*');
   const hasExplicitAllowlist = allowedOrigins.length > 0 && !allowAllOrigins;
   const corsCredentials = hasExplicitAllowlist;
@@ -269,20 +361,55 @@ export function createHttpApp(
     } else if (allowAllOrigins) {
       log('warn', "ALLOWED_ORIGINS includes '*': reflecting all origins without credentials. Avoid wildcard origins in production.");
     } else {
-      log('warn', 'ALLOWED_ORIGINS is not set: reflecting all origins without credentials (development default). Set ALLOWED_ORIGINS for production deployments.');
+      log('warn', 'ALLOWED_ORIGINS is not set: allowing same-origin and loopback origins only on MCP endpoints. Set ALLOWED_ORIGINS for cross-origin browser clients.');
     }
   }
+
+  const isOriginAllowedForRequest = (origin: string, req: Request): boolean => {
+    const requestSelfOrigin = req.headers.host ? `${req.protocol}://${req.headers.host}` : undefined;
+    if (origin === requestSelfOrigin || (baseUrlOrigin && origin === baseUrlOrigin)) {
+      return true;
+    }
+    if (hasExplicitAllowlist) {
+      return allowedOrigins.includes(origin);
+    }
+    if (allowAllOrigins) {
+      return true;
+    }
+    if (isProduction) {
+      return false;
+    }
+    // Non-production default: allow loopback origins only on MCP endpoints to defend against CSRF/DNS rebinding
+    const isMcpRoute = req.path.startsWith('/mcp') || req.path.startsWith(MCP_ENDPOINT_PATH);
+    if (isMcpRoute) {
+      return isLoopbackOrigin(origin);
+    }
+    return true;
+  };
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const origin = req.headers.origin;
+    if (origin && !isOriginAllowedForRequest(origin, req)) {
+      log('warn', 'Rejected request with disallowed Origin header', {
+        origin,
+        path: req.path,
+      }, (req as any).requestId);
+      return res.status(403).json({
+        error: 'origin_not_allowed',
+        error_description: 'Origin header is not allowed',
+      });
+    }
+    return next();
+  });
 
   app.use(cors({
     origin: (origin, callback) => {
       if (!origin) return callback(null, true);
       if (hasExplicitAllowlist) {
-        return allowedOrigins.includes(origin)
-          ? callback(null, true)
-          : callback(new Error('Not allowed by CORS'));
+        return callback(null, allowedOrigins.includes(origin));
       }
       if (allowAllOrigins || !isProduction) return callback(null, true);
-      return callback(new Error('Not allowed by CORS'));
+      return callback(null, false);
     },
     credentials: corsCredentials,
     exposedHeaders: ['Mcp-Session-Id'],
@@ -334,7 +461,7 @@ export function createHttpApp(
         resave: false,
         saveUninitialized: false,
         cookie: {
-          secure: process.env.NODE_ENV === 'production',
+          secure: useSecureCookies,
           httpOnly: true,
           sameSite: 'lax',
           maxAge: 24 * 60 * 60 * 1000,
@@ -345,14 +472,9 @@ export function createHttpApp(
     app.use(passport.initialize());
     app.use(passport.session());
 
-    app.use((req: Request, res: Response, next: NextFunction) => {
-      if (req.path.startsWith('/mcp') || req.path.startsWith(MCP_ENDPOINT_PATH) ||
-        req.path.startsWith('/.well-known/') || req.path.startsWith('/oauth/') ||
-        req.path === '/healthz' || req.path === '/health' || req.path === '/') {
-        return next();
-      }
-      lusca.csrf()(req, res, next);
-    });
+    // Scope lusca.csrf() strictly to authenticated session-backed web routes so
+    // unauthenticated requests (e.g. GET /status or 404s) cannot allocate MemoryStore sessions.
+    app.use('/csrf-token', lusca.csrf());
   }
 
   const sessionScopes = new BoundedTTLMap<string, string>();
@@ -363,7 +485,11 @@ export function createHttpApp(
       : availableScopes
   ).join(' ');
 
-  function ensureAuthenticated(req: Request, res: Response, next: NextFunction) {
+  function authenticateRequest(req: Request): {
+    authenticated: boolean;
+    authMethod?: 'anonymous' | 'bearer-static' | 'bearer-jwt' | 'session';
+    jwtAudienceError?: boolean;
+  } {
     const requestId = (req as any).requestId;
 
     if (!hasAuthentication) {
@@ -374,15 +500,11 @@ export function createHttpApp(
       };
       (req as any).tokenScope = defaultAccessScope;
       log('debug', 'Unauthenticated access allowed (no auth configured)', undefined, requestId);
-      return next();
+      return { authenticated: true, authMethod: 'anonymous' };
     }
 
-    if (typeof req.isAuthenticated === 'function' && req.isAuthenticated()) {
-      const sessionId = (req.session as any)?.id;
-      (req as any).tokenScope = (sessionId && sessionScopes.get(sessionId)) || defaultAccessScope;
-      return next();
-    }
-
+    // Check explicit Authorization: Bearer token FIRST so a browser session cookie
+    // never silently overrides a narrower scoped Bearer token.
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.substring(7);
@@ -395,10 +517,10 @@ export function createHttpApp(
         };
         (req as any).tokenScope = defaultAccessScope;
         log('debug', 'Authenticated via static Bearer token', undefined, requestId);
-        return next();
+        return { authenticated: true, authMethod: 'bearer-static' };
       }
 
-      if (isJWT(token)) {
+      if (jwtValidator && isJWT(token)) {
         const validationResult = jwtValidator.validateToken(token, BASE_URL);
 
         if (validationResult.valid && validationResult.payload) {
@@ -420,7 +542,7 @@ export function createHttpApp(
             audience: validationResult.payload.aud,
             scope: validationResult.payload.scope,
           }, requestId);
-          return next();
+          return { authenticated: true, authMethod: 'bearer-jwt' };
         }
 
         log('warn', 'JWT validation failed', {
@@ -429,30 +551,65 @@ export function createHttpApp(
         }, requestId);
 
         if (validationResult.errorCode === 'invalid_audience') {
-          if (oauthConfig) {
-            const resourceMetadataUrl = `${BASE_URL}/.well-known/oauth-protected-resource`;
-            res.setHeader('WWW-Authenticate', [
-              `Bearer realm="${BASE_URL}"`,
-              'error="invalid_token"',
-              'error_description="Token audience mismatch"',
-              `resource_metadata="${resourceMetadataUrl}"`,
-              'scope="mcp:tools"',
-            ].join(', '));
-            return res.status(401).json({
-              error: 'invalid_token',
-              error_description: 'Token audience mismatch',
-              resource_metadata: resourceMetadataUrl,
-              authorization_endpoint: `${BASE_URL}/auth/login`,
-              scope: 'mcp:tools',
-            });
-          }
-          res.setHeader('WWW-Authenticate', 'Bearer');
-          return res.status(401).json({
-            error: 'invalid_token',
-            error_description: 'Token audience mismatch',
-          });
+          return { authenticated: false, jwtAudienceError: true };
         }
       }
+
+      // An Authorization: Bearer header was supplied but failed validation;
+      // do not silently fall back to a browser session cookie.
+      return { authenticated: false };
+    }
+
+    if (typeof req.isAuthenticated === 'function' && req.isAuthenticated()) {
+      // Do not permit cookie-only authentication on CSRF-exempt MCP API endpoints
+      // (clients must send Authorization: Bearer tokens).
+      const isMcpRoute = req.path.startsWith('/mcp') || req.path.startsWith(MCP_ENDPOINT_PATH);
+      if (isMcpRoute) {
+        log('warn', 'Rejected cookie-only authentication on MCP endpoint (Bearer token required)', {
+          method: req.method,
+          path: req.path,
+        }, requestId);
+        return { authenticated: false };
+      }
+
+      const sessionId = (req.session as any)?.id;
+      (req as any).tokenScope = (sessionId && sessionScopes.get(sessionId)) || defaultAccessScope;
+      return { authenticated: true, authMethod: 'session' };
+    }
+
+    return { authenticated: false };
+  }
+
+  function ensureAuthenticated(req: Request, res: Response, next: NextFunction) {
+    const requestId = (req as any).requestId;
+    const authResult = authenticateRequest(req);
+    if (authResult.authenticated) {
+      return next();
+    }
+
+    if (authResult.jwtAudienceError) {
+      if (oauthConfig) {
+        const resourceMetadataUrl = `${BASE_URL}/.well-known/oauth-protected-resource`;
+        res.setHeader('WWW-Authenticate', [
+          `Bearer realm="${BASE_URL}"`,
+          'error="invalid_token"',
+          'error_description="Token audience mismatch"',
+          `resource_metadata="${resourceMetadataUrl}"`,
+          'scope="mcp:tools"',
+        ].join(', '));
+        return res.status(401).json({
+          error: 'invalid_token',
+          error_description: 'Token audience mismatch',
+          resource_metadata: resourceMetadataUrl,
+          authorization_endpoint: `${BASE_URL}/auth/login`,
+          scope: 'mcp:tools',
+        });
+      }
+      res.setHeader('WWW-Authenticate', 'Bearer');
+      return res.status(401).json({
+        error: 'invalid_token',
+        error_description: 'Token audience mismatch',
+      });
     }
 
     if (oauthConfig) {
@@ -573,6 +730,9 @@ export function createHttpApp(
     const username = escapeHtml((req.user as any)?.username || 'unknown');
     const providerName = oauthConfig ? escapeHtml(oauthConfig.provider) : '';
     const providerDisplayName = providerName ? escapeHtml(providerName.charAt(0).toUpperCase() + providerName.slice(1)) : '';
+    const escapedEndpointPath = escapeHtml(MCP_ENDPOINT_PATH);
+    const escapedHost = escapeHtml(formattedHost);
+    const escapedTransport = escapeHtml(TRANSPORT);
 
     res.send(`
       <!DOCTYPE html>
@@ -599,7 +759,7 @@ export function createHttpApp(
           </div>
           <h2>MCP Endpoint</h2>
           <p>MCP server ready at:</p>
-          <pre>http://${HOST}:${PORT}${MCP_ENDPOINT_PATH}/sse</pre>
+          <pre>${protocolScheme}://${escapedHost}:${PORT}${escapedEndpointPath}/sse</pre>
         ` : `
           <div class="status unauthenticated">
             ⚠️ <strong>Not Authenticated</strong>
@@ -618,25 +778,27 @@ export function createHttpApp(
           ` : ''}
           <li><code>GET /healthz</code> - Health check</li>
           <li><code>GET /health</code> - Detailed health</li>
-          <li><code>GET ${MCP_ENDPOINT_PATH}/sse</code> - MCP SSE endpoint</li>
+          <li><code>GET ${escapedEndpointPath}/sse</code> - MCP SSE endpoint</li>
           ${TRANSPORT_MODE !== 'sse-only' ? `
-          <li><code>POST ${MCP_ENDPOINT_PATH}</code> - MCP HTTP endpoint</li>
-          <li><code>GET ${MCP_ENDPOINT_PATH}</code> - MCP HTTP SSE stream</li>
-          <li><code>DELETE ${MCP_ENDPOINT_PATH}</code> - Terminate MCP HTTP session</li>
+          <li><code>POST ${escapedEndpointPath}</code> - MCP HTTP endpoint</li>
+          <li><code>GET ${escapedEndpointPath}</code> - MCP HTTP SSE stream</li>
+          <li><code>DELETE ${escapedEndpointPath}</code> - Terminate MCP HTTP session</li>
           ` : ''}
         </ul>
         
+        ${isAuthenticated || !hasAuthentication ? `
         <h2>Configuration</h2>
-        <p><strong>Transport:</strong> ${TRANSPORT}</p>
+        <p><strong>Transport:</strong> ${escapedTransport}</p>
         ${oauthConfig ? `<p><strong>OAuth:</strong> ${providerName}</p>` : ''}
         ${MCP_BEARER_TOKEN ? '<p><strong>Auth:</strong> Static Bearer Token</p>' : ''}
         <p><strong>Tools:</strong> ${TOOLS.length}${ONLY_READONLY_TOOLS ? ' (read-only)' : ''}</p>
+        ` : ''}
       </body>
       </html>
     `);
   });
 
-  if (oauthConfig) {
+  if (oauthConfig && jwtValidator) {
     registerOAuthRoutes(app, {
       oauthConfig,
       baseUrl: BASE_URL,
@@ -645,6 +807,8 @@ export function createHttpApp(
       loginLimiter,
       ensureAuthenticated,
       log,
+      readOnly: ONLY_READONLY_TOOLS,
+      useSecureCookies,
       onLogout: (sessionId) => {
         sessionScopes.delete(sessionId);
       },
@@ -671,9 +835,17 @@ export function createHttpApp(
     res.status(200).send('ok');
   });
 
-  app.get('/health', healthLimiter, (_req: Request, res: Response) => {
+  app.get('/health', healthLimiter, (req: Request, res: Response) => {
+    const auth = authenticateRequest(req);
+    if (!auth.authenticated) {
+      return res.json({
+        status: 'healthy',
+        timestamp: new Date().toISOString(),
+      });
+    }
+
     const memoryUsage = process.memoryUsage();
-    res.json({
+    return res.json({
       status: 'healthy',
       version: SERVER_VERSION,
       uptime: process.uptime(),
@@ -779,7 +951,7 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
         cert: fs.readFileSync(appConfig.tlsCertFile!),
         key: fs.readFileSync(appConfig.tlsKeyFile!),
       };
-      httpServer = https.createServer(tlsOptions, app).listen(PORT, () => {
+      httpServer = https.createServer(tlsOptions, app).listen(PORT, HOST, () => {
         log('info', `LogicMonitor MCP Server v${version} running on https://${HOST}:${PORT}`);
         if (oauthConfig) log('info', `OAuth Provider: ${oauthConfig.provider}`);
         if (MCP_BEARER_TOKEN) log('info', 'Auth: Static Bearer Token');
@@ -796,7 +968,7 @@ export function runHttp(appConfig: ServerConfig, version: string): void {
       process.exit(1);
     }
   } else {
-    httpServer = app.listen(PORT, () => {
+    httpServer = app.listen(PORT, HOST, () => {
       log('info', `LogicMonitor MCP Server v${version} running on http://${HOST}:${PORT}`);
       if (oauthConfig) log('info', `OAuth Provider: ${oauthConfig.provider}`);
       if (MCP_BEARER_TOKEN) log('info', 'Auth: Static Bearer Token');

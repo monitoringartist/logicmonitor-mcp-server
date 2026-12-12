@@ -326,9 +326,18 @@ describe('OpenAPI v3 tools (client + handlers + scopes + field-schemas)', () => 
     expect(def).toBeDefined();
     expect(def?.annotations?.readOnlyHint).toBe(readOnly);
     expect(isExperimentalTool(tool)).toBe(false);
+    const expectedWriteScope = new Set([
+      'create_ansible_integration',
+      'update_ansible_integration',
+      'execute_action_tool',
+      'create_tenant_registration',
+      'update_tenant_registration',
+    ]).has(tool)
+      ? 'lm:admin'
+      : 'lm:write';
     expect(ScopeManager.getToolScopes(tool)).toEqual([
       'mcp:tools',
-      readOnly ? 'lm:read' : 'lm:write',
+      readOnly ? 'lm:read' : expectedWriteScope,
     ]);
 
     await handlers.handleToolCall(tool, args);

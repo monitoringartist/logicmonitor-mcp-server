@@ -33,10 +33,11 @@ RUN addgroup -g 1001 -S nodejs && \
 # Set working directory
 WORKDIR /app
 
-# Copy built application and dependencies from builder
+# Copy built application, dependencies, and pinned Swagger spec from builder
 COPY --from=builder --chown=nodejs:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=nodejs:nodejs /app/build ./build
 COPY --from=builder --chown=nodejs:nodejs /app/package.json ./
+COPY --chown=nodejs:nodejs spec/lm-swagger-v3.json ./spec/lm-swagger-v3.json
 
 # Switch to non-root user
 USER nodejs

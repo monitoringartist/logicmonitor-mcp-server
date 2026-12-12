@@ -107,16 +107,16 @@ export const TOOL_SCOPE_REQUIREMENTS: Record<string, string[]> = {
   'update_collector': ['mcp:tools', 'lm:write'],
   'delete_collector': ['mcp:tools', 'lm:write'],
   'acknowledge_collector_down_alert': ['mcp:tools', 'lm:write'],
-  'execute_debug_command': ['mcp:tools', 'lm:write'],
+  'execute_debug_command': ['mcp:tools', 'lm:admin'],
   'get_debug_command_result': ['mcp:tools', 'lm:read'],
-  'create_configsource': ['mcp:tools', 'lm:write'],
-  'update_configsource': ['mcp:tools', 'lm:write'],
-  'delete_configsource': ['mcp:tools', 'lm:write'],
-  'import_configsource': ['mcp:tools', 'lm:write'],
-  'create_eventsource': ['mcp:tools', 'lm:write'],
-  'update_eventsource': ['mcp:tools', 'lm:write'],
-  'delete_eventsource': ['mcp:tools', 'lm:write'],
-  'import_eventsource': ['mcp:tools', 'lm:write'],
+  'create_configsource': ['mcp:tools', 'lm:admin'],
+  'update_configsource': ['mcp:tools', 'lm:admin'],
+  'delete_configsource': ['mcp:tools', 'lm:admin'],
+  'import_configsource': ['mcp:tools', 'lm:admin'],
+  'create_eventsource': ['mcp:tools', 'lm:admin'],
+  'update_eventsource': ['mcp:tools', 'lm:admin'],
+  'delete_eventsource': ['mcp:tools', 'lm:admin'],
+  'import_eventsource': ['mcp:tools', 'lm:admin'],
   'create_sdt': ['mcp:tools', 'lm:write'],
   'update_sdt': ['mcp:tools', 'lm:write'],
   'create_report': ['mcp:tools', 'lm:write'],
@@ -169,22 +169,22 @@ export const TOOL_SCOPE_REQUIREMENTS: Record<string, string[]> = {
   'update_action_rule': ['mcp:tools', 'lm:write'],
   'delete_action_rule': ['mcp:tools', 'lm:write'],
   'set_action_rule_status': ['mcp:tools', 'lm:write'],
-  // DataSource management (write/import) + read extras
-  'create_datasource': ['mcp:tools', 'lm:write'],
-  'update_datasource': ['mcp:tools', 'lm:write'],
-  'delete_datasource': ['mcp:tools', 'lm:write'],
-  'import_datasource': ['mcp:tools', 'lm:write'],
+  // DataSource management (write/import - can deploy collector scripts) + read extras
+  'create_datasource': ['mcp:tools', 'lm:admin'],
+  'update_datasource': ['mcp:tools', 'lm:admin'],
+  'delete_datasource': ['mcp:tools', 'lm:admin'],
+  'import_datasource': ['mcp:tools', 'lm:admin'],
   'list_datasource_overview_graphs': ['mcp:tools', 'lm:read'],
   'get_datasource_overview_graph': ['mcp:tools', 'lm:read'],
   'list_datasource_devices': ['mcp:tools', 'lm:read'],
   'list_datasource_update_reasons': ['mcp:tools', 'lm:read'],
-  // PropertySources (property rules)
+  // PropertySources (property rules - can deploy collector scripts)
   'list_property_rules': ['mcp:tools', 'lm:read'],
   'get_property_rule': ['mcp:tools', 'lm:read'],
-  'create_property_rule': ['mcp:tools', 'lm:write'],
-  'update_property_rule': ['mcp:tools', 'lm:write'],
-  'delete_property_rule': ['mcp:tools', 'lm:write'],
-  'import_property_rule': ['mcp:tools', 'lm:write'],
+  'create_property_rule': ['mcp:tools', 'lm:admin'],
+  'update_property_rule': ['mcp:tools', 'lm:admin'],
+  'delete_property_rule': ['mcp:tools', 'lm:admin'],
+  'import_property_rule': ['mcp:tools', 'lm:admin'],
   // LogSources
   'list_logsources': ['mcp:tools', 'lm:read'],
   'get_logsource': ['mcp:tools', 'lm:read'],
@@ -225,14 +225,14 @@ export const TOOL_SCOPE_REQUIREMENTS: Record<string, string[]> = {
   'delete_job_monitor': ['mcp:tools', 'lm:write'],
   'import_job_monitor': ['mcp:tools', 'lm:write'],
 
-  // DiagnosticSources
+  // DiagnosticSources (can deploy or execute diagnostic scripts on collectors)
   'list_diagnosticsources': ['mcp:tools', 'lm:read'],
   'get_diagnosticsource': ['mcp:tools', 'lm:read'],
-  'create_diagnosticsource': ['mcp:tools', 'lm:write'],
-  'update_diagnosticsource': ['mcp:tools', 'lm:write'],
-  'delete_diagnosticsource': ['mcp:tools', 'lm:write'],
-  'import_diagnosticsource': ['mcp:tools', 'lm:write'],
-  'execute_diagnosticsource': ['mcp:tools', 'lm:write'],
+  'create_diagnosticsource': ['mcp:tools', 'lm:admin'],
+  'update_diagnosticsource': ['mcp:tools', 'lm:admin'],
+  'delete_diagnosticsource': ['mcp:tools', 'lm:admin'],
+  'import_diagnosticsource': ['mcp:tools', 'lm:admin'],
+  'execute_diagnosticsource': ['mcp:tools', 'lm:admin'],
 
   // AppliesTo Functions
   'list_applies_to_functions': ['mcp:tools', 'lm:read'],
@@ -250,13 +250,13 @@ export const TOOL_SCOPE_REQUIREMENTS: Record<string, string[]> = {
   'delete_oid': ['mcp:tools', 'lm:write'],
   'import_oid': ['mcp:tools', 'lm:write'],
 
-  // RemediationSources
+  // RemediationSources (can deploy or execute remediation scripts on collectors)
   'list_remediationsources': ['mcp:tools', 'lm:read'],
   'get_remediationsource': ['mcp:tools', 'lm:read'],
-  'create_remediationsource': ['mcp:tools', 'lm:write'],
-  'update_remediationsource': ['mcp:tools', 'lm:write'],
-  'delete_remediationsource': ['mcp:tools', 'lm:write'],
-  'execute_remediation': ['mcp:tools', 'lm:write'],
+  'create_remediationsource': ['mcp:tools', 'lm:admin'],
+  'update_remediationsource': ['mcp:tools', 'lm:admin'],
+  'delete_remediationsource': ['mcp:tools', 'lm:admin'],
+  'execute_remediation': ['mcp:tools', 'lm:admin'],
 
   // TopologySources
   'list_topologysources': ['mcp:tools', 'lm:read'],
@@ -426,16 +426,16 @@ export const TOOL_SCOPE_REQUIREMENTS: Record<string, string[]> = {
   'preview_service_insights_rule_member_details': ['mcp:tools', 'lm:read'],
   'preview_service_insights_rule_member_instances': ['mcp:tools', 'lm:read'],
   'preview_service_insights_rule_services': ['mcp:tools', 'lm:read'],
-  'create_ansible_integration': ['mcp:tools', 'lm:write'],
+  'create_ansible_integration': ['mcp:tools', 'lm:admin'],
   'get_ansible_integration': ['mcp:tools', 'lm:read'],
-  'update_ansible_integration': ['mcp:tools', 'lm:write'],
-  'execute_action_tool': ['mcp:tools', 'lm:write'],
+  'update_ansible_integration': ['mcp:tools', 'lm:admin'],
+  'execute_action_tool': ['mcp:tools', 'lm:admin'],
   'list_resource_action_tools': ['mcp:tools', 'lm:read'],
   'search_action_tool_executions': ['mcp:tools', 'lm:read'],
   'list_tenants': ['mcp:tools', 'lm:read'],
-  'create_tenant_registration': ['mcp:tools', 'lm:write'],
+  'create_tenant_registration': ['mcp:tools', 'lm:admin'],
   'get_tenant_registration': ['mcp:tools', 'lm:read'],
-  'update_tenant_registration': ['mcp:tools', 'lm:write'],
+  'update_tenant_registration': ['mcp:tools', 'lm:admin'],
 
   // Experimental tools (unofficial / internal LogicMonitor APIs)
   'exp_search_logs': ['mcp:tools', 'lm:read'],
@@ -498,7 +498,9 @@ export class ScopeManager {
     const expanded = new Set<string>(scopes);
 
     for (const scope of scopes) {
-      const implied = SCOPE_HIERARCHY[scope];
+      const implied = Object.prototype.hasOwnProperty.call(SCOPE_HIERARCHY, scope)
+        ? SCOPE_HIERARCHY[scope]
+        : undefined;
       if (implied) {
         implied.forEach(s => expanded.add(s));
       }
@@ -511,8 +513,8 @@ export class ScopeManager {
    * Get required scopes for a tool
    */
   static getToolScopes(toolName: string, readOnlyHint?: boolean): string[] {
-    // Check exact match first
-    if (TOOL_SCOPE_REQUIREMENTS[toolName]) {
+    // Check exact match first (own properties only — prevent prototype chain lookups)
+    if (Object.prototype.hasOwnProperty.call(TOOL_SCOPE_REQUIREMENTS, toolName)) {
       return TOOL_SCOPE_REQUIREMENTS[toolName];
     }
 
@@ -591,7 +593,9 @@ export class ScopeManager {
    * Get scope description
    */
   static getScopeDescription(scope: string): string {
-    const def = SCOPE_DEFINITIONS[scope as ScopeName];
+    const def = Object.prototype.hasOwnProperty.call(SCOPE_DEFINITIONS, scope)
+      ? SCOPE_DEFINITIONS[scope as ScopeName]
+      : undefined;
     return def?.description || scope;
   }
 

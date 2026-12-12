@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class LogicmodulesClient extends BaseClient {
   // AppliesTo Functions
@@ -18,7 +18,7 @@ export class LogicmodulesClient extends BaseClient {
   }
 
   async getAppliesToFunction(functionId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/functions/${functionId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('GET', `/setting/functions/${encodePathSegment(functionId, 'functionId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async createAppliesToFunction(appliesToFunction: any) {
@@ -26,11 +26,11 @@ export class LogicmodulesClient extends BaseClient {
   }
 
   async updateAppliesToFunction(functionId: number, appliesToFunction: any, params?: { reason?: string; ignoreReference?: boolean }) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/functions/${functionId}`, appliesToFunction, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('PATCH', `/setting/functions/${encodePathSegment(functionId, 'functionId')}`, appliesToFunction, this.cleanParams(params || {}));
   }
 
   async deleteAppliesToFunction(functionId: number, params?: { ignoreReference?: boolean }) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/functions/${functionId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('DELETE', `/setting/functions/${encodePathSegment(functionId, 'functionId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async importAppliesToFunction(content: string, params?: { handleConflict?: string; fieldsToPreserve?: string }) {
@@ -63,7 +63,7 @@ export class LogicmodulesClient extends BaseClient {
   }
 
   async getOID(oidId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/oids/${oidId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('GET', `/setting/oids/${encodePathSegment(oidId, 'oidId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async createOID(oid: any) {
@@ -71,11 +71,11 @@ export class LogicmodulesClient extends BaseClient {
   }
 
   async updateOID(oidId: number, oid: any) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/oids/${oidId}`, oid);
+    return this.request<LMResponse<any>>('PATCH', `/setting/oids/${encodePathSegment(oidId, 'oidId')}`, oid);
   }
 
   async deleteOID(oidId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/oids/${oidId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/oids/${encodePathSegment(oidId, 'oidId')}`);
   }
 
   async importOID(content: string, params?: { handleConflict?: string; fieldsToPreserve?: string }) {

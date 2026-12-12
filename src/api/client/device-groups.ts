@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class DeviceGroupsClient extends BaseClient {
   // Device Groups
@@ -19,7 +19,7 @@ export class DeviceGroupsClient extends BaseClient {
   }
 
   async getDeviceGroup(groupId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/device/groups/${groupId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/device/groups/${encodePathSegment(groupId, 'groupId')}`, undefined, params);
   }
 
   async createDeviceGroup(group: any) {
@@ -27,11 +27,11 @@ export class DeviceGroupsClient extends BaseClient {
   }
 
   async updateDeviceGroup(groupId: number, group: any, params?: { opType?: string }) {
-    return this.request<LMResponse<any>>('PATCH', `/device/groups/${groupId}`, group, params);
+    return this.request<LMResponse<any>>('PATCH', `/device/groups/${encodePathSegment(groupId, 'groupId')}`, group, params);
   }
 
   async deleteDeviceGroup(groupId: number, params?: { deleteChildren?: boolean }) {
-    return this.request<LMResponse<any>>('DELETE', `/device/groups/${groupId}`, undefined, params);
+    return this.request<LMResponse<any>>('DELETE', `/device/groups/${encodePathSegment(groupId, 'groupId')}`, undefined, params);
   }
 
   // Device Group Properties
@@ -46,25 +46,25 @@ export class DeviceGroupsClient extends BaseClient {
     const cleanedParams = this.cleanParams(otherParams);
 
     if (autoPaginate) {
-      return this.paginateAll<any>(`/device/groups/${groupId}/properties`, cleanedParams);
+      return this.paginateAll<any>(`/device/groups/${encodePathSegment(groupId, 'groupId')}/properties`, cleanedParams);
     }
-    return this.request<LMListResponse<any>>('GET', `/device/groups/${groupId}/properties`, undefined, cleanedParams);
+    return this.request<LMListResponse<any>>('GET', `/device/groups/${encodePathSegment(groupId, 'groupId')}/properties`, undefined, cleanedParams);
   }
 
   async updateDeviceGroupProperty(groupId: number, propertyName: string, value: string) {
-    return this.request<LMResponse<any>>('PATCH', `/device/groups/${groupId}/properties/${propertyName}`, {
+    return this.request<LMResponse<any>>('PATCH', `/device/groups/${encodePathSegment(groupId, 'groupId')}/properties/${encodePathSegment(propertyName, 'propertyName')}`, {
       value,
     });
   }
 
   async createDeviceGroupProperty(groupId: number, name: string, value: string) {
-    return this.request<LMResponse<any>>('POST', `/device/groups/${groupId}/properties`, { name, value });
+    return this.request<LMResponse<any>>('POST', `/device/groups/${encodePathSegment(groupId, 'groupId')}/properties`, { name, value });
   }
 
   async deleteDeviceGroupProperty(groupId: number, propertyName: string) {
     return this.request<LMResponse<any>>(
       'DELETE',
-      `/device/groups/${groupId}/properties/${encodeURIComponent(propertyName)}`,
+      `/device/groups/${encodePathSegment(groupId, 'groupId')}/properties/${encodePathSegment(propertyName, 'propertyName')}`,
     );
   }
 
@@ -78,7 +78,7 @@ export class DeviceGroupsClient extends BaseClient {
   }) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/device/groups/${groupId}/clusterAlertConf`;
+    const path = `/device/groups/${encodePathSegment(groupId, 'groupId')}/clusterAlertConf`;
     if (autoPaginate) {
       return this.paginateAll<any>(path, cleanedParams);
     }
@@ -86,19 +86,19 @@ export class DeviceGroupsClient extends BaseClient {
   }
 
   async getDeviceGroupClusterAlertConf(groupId: number, id: number) {
-    return this.request<LMResponse<any>>('GET', `/device/groups/${groupId}/clusterAlertConf/${id}`);
+    return this.request<LMResponse<any>>('GET', `/device/groups/${encodePathSegment(groupId, 'groupId')}/clusterAlertConf/${encodePathSegment(id, 'id')}`);
   }
 
   async createDeviceGroupClusterAlertConf(groupId: number, conf: any) {
-    return this.request<LMResponse<any>>('POST', `/device/groups/${groupId}/clusterAlertConf`, conf);
+    return this.request<LMResponse<any>>('POST', `/device/groups/${encodePathSegment(groupId, 'groupId')}/clusterAlertConf`, conf);
   }
 
   async updateDeviceGroupClusterAlertConf(groupId: number, id: number, conf: any) {
-    return this.request<LMResponse<any>>('PATCH', `/device/groups/${groupId}/clusterAlertConf/${id}`, conf);
+    return this.request<LMResponse<any>>('PATCH', `/device/groups/${encodePathSegment(groupId, 'groupId')}/clusterAlertConf/${encodePathSegment(id, 'id')}`, conf);
   }
 
   async deleteDeviceGroupClusterAlertConf(groupId: number, id: number) {
-    return this.request<LMResponse<any>>('DELETE', `/device/groups/${groupId}/clusterAlertConf/${id}`);
+    return this.request<LMResponse<any>>('DELETE', `/device/groups/${encodePathSegment(groupId, 'groupId')}/clusterAlertConf/${encodePathSegment(id, 'id')}`);
   }
 
   // Device Group - DataSources
@@ -112,7 +112,7 @@ export class DeviceGroupsClient extends BaseClient {
   }) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/device/groups/${groupId}/datasources`;
+    const path = `/device/groups/${encodePathSegment(groupId, 'groupId')}/datasources`;
     if (autoPaginate) {
       return this.paginateAll<any>(path, cleanedParams);
     }
@@ -122,28 +122,28 @@ export class DeviceGroupsClient extends BaseClient {
   async getDeviceGroupDatasource(groupId: number, id: number, params?: { fields?: string }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/device/groups/${groupId}/datasources/${id}`,
+      `/device/groups/${encodePathSegment(groupId, 'groupId')}/datasources/${encodePathSegment(id, 'id')}`,
       undefined,
       this.cleanParams(params || {}),
     );
   }
 
   async updateDeviceGroupDatasource(groupId: number, id: number, body: any) {
-    return this.request<LMResponse<any>>('PATCH', `/device/groups/${groupId}/datasources/${id}`, body);
+    return this.request<LMResponse<any>>('PATCH', `/device/groups/${encodePathSegment(groupId, 'groupId')}/datasources/${encodePathSegment(id, 'id')}`, body);
   }
 
   // Device Group - DataSource Alert Settings
   async getDeviceGroupDatasourceAlertSetting(groupId: number, dsId: number, params?: { fields?: string }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/device/groups/${groupId}/datasources/${dsId}/alertsettings`,
+      `/device/groups/${encodePathSegment(groupId, 'groupId')}/datasources/${encodePathSegment(dsId, 'dsId')}/alertsettings`,
       undefined,
       this.cleanParams(params || {}),
     );
   }
 
   async updateDeviceGroupDatasourceAlertSetting(groupId: number, dsId: number, body: any) {
-    return this.request<LMResponse<any>>('PATCH', `/device/groups/${groupId}/datasources/${dsId}/alertsettings`, body);
+    return this.request<LMResponse<any>>('PATCH', `/device/groups/${encodePathSegment(groupId, 'groupId')}/datasources/${encodePathSegment(dsId, 'dsId')}/alertsettings`, body);
   }
 
   // Device Group - Alerts / SDTs
@@ -158,7 +158,7 @@ export class DeviceGroupsClient extends BaseClient {
   }) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/device/groups/${groupId}/alerts`;
+    const path = `/device/groups/${encodePathSegment(groupId, 'groupId')}/alerts`;
     if (autoPaginate) {
       return this.paginateAll<any>(path, cleanedParams);
     }
@@ -174,7 +174,7 @@ export class DeviceGroupsClient extends BaseClient {
   }) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/device/groups/${groupId}/sdts`;
+    const path = `/device/groups/${encodePathSegment(groupId, 'groupId')}/sdts`;
     if (autoPaginate) {
       return this.paginateAll<any>(path, cleanedParams);
     }
@@ -190,7 +190,7 @@ export class DeviceGroupsClient extends BaseClient {
   }) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/device/groups/${groupId}/historysdts`;
+    const path = `/device/groups/${encodePathSegment(groupId, 'groupId')}/historysdts`;
     if (autoPaginate) {
       return this.paginateAll<any>(path, cleanedParams);
     }
@@ -206,7 +206,7 @@ export class DeviceGroupsClient extends BaseClient {
   }) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/device/groups/${groupId}/devices`;
+    const path = `/device/groups/${encodePathSegment(groupId, 'groupId')}/devices`;
     if (autoPaginate) {
       return this.paginateAll<any>(path, cleanedParams);
     }
@@ -216,7 +216,7 @@ export class DeviceGroupsClient extends BaseClient {
   async getDeviceGroupProperty(groupId: number, propertyName: string, params?: { fields?: string }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/device/groups/${groupId}/properties/${encodeURIComponent(propertyName)}`,
+      `/device/groups/${encodePathSegment(groupId, 'groupId')}/properties/${encodePathSegment(propertyName, 'propertyName')}`,
       undefined,
       this.cleanParams(params || {}),
     );

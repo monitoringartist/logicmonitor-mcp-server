@@ -57,8 +57,24 @@ export interface AuthorizationCode {
   consumed: boolean;
 }
 
+export interface PendingConsent {
+  clientId: string;
+  clientName?: string;
+  redirectUri: string;
+  codeChallenge: string;
+  codeChallengeMethod: 'S256';
+  requestedScope: string;
+  grantedScope: string;
+  resources?: string[];
+  state?: string;
+  user: AuthorizationCode['user'];
+  csrfNonce: string;
+  createdAt: number; // epoch ms
+}
+
 export interface RefreshToken {
   token: string;
+  familyId: string;
   clientId: string;
   scope: string;
   resources?: string[];
@@ -74,7 +90,7 @@ export interface RefreshToken {
 }
 
 // ------------------------------------------------------------------
-// TTLs
+// TTLs & Bounds
 // ------------------------------------------------------------------
 
 const PENDING_AUTH_TTL_MS = 10 * 60 * 1000; // 10 minutes
@@ -82,17 +98,89 @@ const AUTH_CODE_TTL_MS = 60 * 1000; // 60 seconds (single-use)
 const CLIENT_TTL_MS = 24 * 60 * 60 * 1000 * 30; // 30 days (registrations)
 export const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
+export const MAX_REGISTERED_CLIENTS = 1_000;
+export const MAX_AUTH_CODES = 5_000;
+export const MAX_PENDING_AUTHORIZATIONS = 5_000;
+export const MAX_PENDING_CONSENTS = 5_000;
+export const MAX_REFRESH_TOKENS = 10_000;
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
 // ------------------------------------------------------------------
-// In-memory stores
+// In-memory stores (bounded with FIFO eviction + TTL cleanup)
 // ------------------------------------------------------------------
 
 const clients = new Map<string, ClientRegistration>();
 const authCodes = new Map<string, AuthorizationCode>();
 const pendingAuthorizations = new Map<string, PendingAuthorization>();
+const pendingConsents = new Map<string, PendingConsent>();
 const refreshTokens = new Map<string, RefreshToken>();
 
+function enforceMaxEntries<K, V>(map: Map<K, V>, maxEntries: number): void {
+  while (map.size > maxEntries) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.delete(oldestKey);
+  }
+}
+
 // ------------------------------------------------------------------
-// Pending authorization storage (server-side, keyed by transactionId)
+// Redirect URI validation (RFC 7591 / OAuth 2.1 §2.3)
+// ------------------------------------------------------------------
+
+/**
+ * Validates an OAuth redirect_uri:
+ * - Must be a syntactically valid absolute URL without fragment or userinfo
+ * - Must use `https:`, OR `http:` strictly for loopback hosts (`localhost`, `127.0.0.1`, `[::1]`)
+ * - Rejects dangerous schemes (`javascript:`, `data:`, `file:`, non-loopback `http:`)
+ * - When `allowedHosts` is non-empty, the hostname must match an entry (case-insensitive)
+ */
+export function validateRedirectUri(
+  uri: string,
+  allowedHosts?: readonly string[],
+): { valid: boolean; reason?: string } {
+  let parsed: URL;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    return { valid: false, reason: 'malformed redirect_uri' };
+  }
+
+  if (parsed.username || parsed.password) {
+    return { valid: false, reason: 'redirect_uri must not contain credentials' };
+  }
+
+  if (parsed.hash) {
+    return { valid: false, reason: 'redirect_uri must not contain a fragment' };
+  }
+
+  const hostLower = parsed.hostname.toLowerCase();
+  const isLoopback = LOOPBACK_HOSTS.has(hostLower);
+
+  if (parsed.protocol === 'https:') {
+    if (!hostLower) {
+      return { valid: false, reason: 'redirect_uri must include a hostname' };
+    }
+  } else if (parsed.protocol === 'http:') {
+    if (!isLoopback) {
+      return { valid: false, reason: 'non-loopback redirect_uri must use https' };
+    }
+  } else {
+    return { valid: false, reason: `disallowed redirect_uri scheme "${parsed.protocol}"` };
+  }
+
+  if (allowedHosts && allowedHosts.length > 0) {
+    const normalizedAllowed = new Set(allowedHosts.map(h => h.trim().toLowerCase()).filter(Boolean));
+    if (normalizedAllowed.size > 0 && !normalizedAllowed.has(hostLower)) {
+      return { valid: false, reason: `redirect_uri host "${hostLower}" is not in OAUTH_ALLOWED_REDIRECT_HOSTS` };
+    }
+  }
+
+  return { valid: true };
+}
+
+// ------------------------------------------------------------------
+// Pending authorization & consent storage (server-side)
 // ------------------------------------------------------------------
 //
 // pendingAuth MUST NOT live in req.session: Passport >= 0.6 regenerates
@@ -111,6 +199,7 @@ export function storePendingAuthorization(
   authz: PendingAuthorization,
 ): void {
   pendingAuthorizations.set(transactionId, authz);
+  enforceMaxEntries(pendingAuthorizations, MAX_PENDING_AUTHORIZATIONS);
 }
 
 export function consumePendingAuthorization(
@@ -119,6 +208,31 @@ export function consumePendingAuthorization(
   const record = pendingAuthorizations.get(transactionId);
   if (!record) return null;
   pendingAuthorizations.delete(transactionId);
+  if (Date.now() - record.createdAt > PENDING_AUTH_TTL_MS) {
+    return null;
+  }
+  return record;
+}
+
+export function storePendingConsent(consentId: string, consent: PendingConsent): void {
+  pendingConsents.set(consentId, consent);
+  enforceMaxEntries(pendingConsents, MAX_PENDING_CONSENTS);
+}
+
+export function getPendingConsent(consentId: string): PendingConsent | null {
+  const record = pendingConsents.get(consentId);
+  if (!record) return null;
+  if (Date.now() - record.createdAt > PENDING_AUTH_TTL_MS) {
+    pendingConsents.delete(consentId);
+    return null;
+  }
+  return record;
+}
+
+export function consumePendingConsent(consentId: string): PendingConsent | null {
+  const record = pendingConsents.get(consentId);
+  if (!record) return null;
+  pendingConsents.delete(consentId);
   if (Date.now() - record.createdAt > PENDING_AUTH_TTL_MS) {
     return null;
   }
@@ -148,6 +262,7 @@ export function registerClient(input: {
   };
 
   clients.set(clientId, registration);
+  enforceMaxEntries(clients, MAX_REGISTERED_CLIENTS);
   return registration;
 }
 
@@ -181,6 +296,7 @@ export function issueAuthorizationCode(input: {
     createdAt: Date.now(),
     consumed: false,
   });
+  enforceMaxEntries(authCodes, MAX_AUTH_CODES);
   return code;
 }
 
@@ -198,23 +314,27 @@ export function consumeAuthorizationCode(code: string): AuthorizationCode | null
 }
 
 // ------------------------------------------------------------------
-// Refresh tokens (rotating, opaque)
+// Refresh tokens (rotating, opaque, with family-wide reuse detection)
 // ------------------------------------------------------------------
 //
 // Rotating refresh tokens: each refresh issues a fresh access+refresh
-// pair, the old refresh token is revoked. Limits replay if a refresh
-// token leaks. Tokens are opaque random strings stored server-side.
+// pair in the same `familyId`, and marks the old refresh token revoked.
+// If a revoked refresh token is ever replayed (OAuth 2.1 §4.3.1), the
+// entire token family is immediately revoked to contain theft.
 
 export function issueRefreshToken(input: {
   clientId: string;
   scope: string;
   resources?: string[];
   user: RefreshToken['user'];
+  familyId?: string;
 }): string {
   const token = crypto.randomBytes(32).toString('hex');
+  const familyId = input.familyId || crypto.randomBytes(16).toString('hex');
   const now = Date.now();
   refreshTokens.set(token, {
     token,
+    familyId,
     clientId: input.clientId,
     scope: input.scope,
     ...(input.resources ? { resources: input.resources } : {}),
@@ -223,27 +343,47 @@ export function issueRefreshToken(input: {
     expiresAt: now + REFRESH_TOKEN_TTL_MS,
     revoked: false,
   });
+  enforceMaxEntries(refreshTokens, MAX_REFRESH_TOKENS);
   return token;
+}
+
+/**
+ * Revoke every refresh token belonging to `familyId` (used on token replay).
+ * Returns the number of tokens revoked.
+ */
+export function revokeRefreshTokenFamily(familyId: string): number {
+  let count = 0;
+  refreshTokens.forEach((record) => {
+    if (record.familyId === familyId && !record.revoked) {
+      record.revoked = true;
+      count++;
+    }
+  });
+  return count;
 }
 
 /**
  * Look up and consume a refresh token. Returns the record on success
  * (and marks it revoked so subsequent uses fail), null otherwise.
  *
- * Returning null covers all rejection cases — unknown token, expired,
- * already-revoked. Caller MUST treat any null as `invalid_grant`.
+ * When a previously rotated/revoked token is replayed, revokes the entire
+ * token family (`familyId`) per OAuth 2.1 §4.3.1 before returning null.
+ * Caller MUST treat any null as `invalid_grant`.
  */
 export function consumeRefreshToken(token: string): RefreshToken | null {
   const record = refreshTokens.get(token);
   if (!record) return null;
-  if (record.revoked) return null;
+  if (record.revoked) {
+    // Reuse of a rotated/revoked refresh token -> revoke entire token family.
+    revokeRefreshTokenFamily(record.familyId);
+    return null;
+  }
   if (Date.now() > record.expiresAt) {
     refreshTokens.delete(token);
     return null;
   }
   record.revoked = true;
-  // Keep briefly so cleanup can collect it; do not delete immediately
-  // so detect-replay logging in the future can see the prior record.
+  // Keep briefly so replay detection can revoke the family if this token is reused.
   return record;
 }
 
@@ -331,6 +471,12 @@ export function cleanupExpired(): {
   pendingAuthorizations.forEach((record, txId) => {
     if (now - record.createdAt > PENDING_AUTH_TTL_MS) {
       pendingAuthorizations.delete(txId);
+      expiredPending++;
+    }
+  });
+  pendingConsents.forEach((record, consentId) => {
+    if (now - record.createdAt > PENDING_AUTH_TTL_MS) {
+      pendingConsents.delete(consentId);
       expiredPending++;
     }
   });

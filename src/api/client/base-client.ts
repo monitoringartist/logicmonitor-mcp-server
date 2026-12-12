@@ -10,6 +10,8 @@
 import { rateLimiter } from '../../utils/core/rate-limiter.js';
 import { formatLogicMonitorFilter } from '../../utils/helpers/filters.js';
 import { LogicMonitorApiError } from '../../utils/core/lm-error.js';
+import { MCPError, ErrorCodes } from '../../utils/core/error-handler.js';
+import { sanitizeBodyForLogging, sanitizeUrlForLogging } from '../../servers/logger.js';
 import {
   PortalV4SessionManager,
   DEFAULT_JSESSIONID_KEEPALIVE_MINUTES,
@@ -21,6 +23,128 @@ export {
   DEFAULT_JSESSIONID_KEEPALIVE_MINUTES,
   type JsessionIdKeepaliveResult,
 };
+
+const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/;
+
+/**
+ * Validate and URL-encode a single LogicMonitor API path segment.
+ *
+ * Prevents path traversal (`..`, `.`), segment injection (`/`, `\`),
+ * query/fragment injection (`?`, `#`), and control characters even when
+ * callers pass untrusted runtime JSON values.
+ */
+export function encodePathSegment(value: string | number, paramName: string = 'parameter'): string {
+  if (
+    value === undefined ||
+    value === null ||
+    (typeof value !== 'string' && typeof value !== 'number') ||
+    (typeof value === 'number' && !Number.isFinite(value))
+  ) {
+    throw new MCPError(
+      `Invalid ${paramName}: must be a non-empty string or finite number.`,
+      ErrorCodes.INVALID_PARAMETERS,
+      { paramName },
+      [`Provide a valid ${paramName}`],
+    );
+  }
+
+  const raw = String(value);
+  if (
+    raw.length === 0 ||
+    raw === '.' ||
+    raw === '..' ||
+    raw.includes('/') ||
+    raw.includes('\\') ||
+    raw.includes('?') ||
+    raw.includes('#') ||
+    CONTROL_CHARS_RE.test(raw)
+  ) {
+    throw new MCPError(
+      `Invalid ${paramName}: contains disallowed path characters.`,
+      ErrorCodes.INVALID_PARAMETERS,
+      { paramName },
+      [`Provide a valid single-segment ${paramName} without slashes, "..", "?", or "#"`],
+    );
+  }
+
+  return encodeURIComponent(raw);
+}
+
+/**
+ * Validate a LogicMonitor API path and resolve it against `baseUrl`, ensuring
+ * it cannot traverse outside `/santaba/rest/`, switch origin, or inject query/fragment parts.
+ */
+export function assertSafeApiPath(path: string, baseUrl: string, portalOrigin: string): URL {
+  if (
+    typeof path !== 'string' ||
+    !path.startsWith('/') ||
+    path.includes('?') ||
+    path.includes('#') ||
+    path.includes('\\') ||
+    CONTROL_CHARS_RE.test(path)
+  ) {
+    throw new MCPError(
+      'Invalid LogicMonitor API path.',
+      ErrorCodes.INVALID_PARAMETERS,
+      { reason: 'invalid_path_characters' },
+      ['Verify all resource IDs and path parameters are valid'],
+    );
+  }
+
+  const segments = path.split('/').slice(1);
+  for (const segment of segments) {
+    if (segment === '.' || segment === '..') {
+      throw new MCPError(
+        'Invalid LogicMonitor API path: path traversal is not allowed.',
+        ErrorCodes.INVALID_PARAMETERS,
+        { reason: 'path_traversal' },
+        ['Verify all resource IDs and path parameters are valid'],
+      );
+    }
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      throw new MCPError(
+        'Invalid LogicMonitor API path: malformed percent-encoding.',
+        ErrorCodes.INVALID_PARAMETERS,
+        { reason: 'malformed_encoding' },
+        ['Verify all resource IDs and path parameters are valid'],
+      );
+    }
+    if (
+      decoded === '.' ||
+      decoded === '..' ||
+      decoded.includes('/') ||
+      decoded.includes('\\') ||
+      CONTROL_CHARS_RE.test(decoded)
+    ) {
+      throw new MCPError(
+        'Invalid LogicMonitor API path: encoded path traversal or separator is not allowed.',
+        ErrorCodes.INVALID_PARAMETERS,
+        { reason: 'encoded_path_traversal' },
+        ['Verify all resource IDs and path parameters are valid'],
+      );
+    }
+  }
+
+  const url = new URL(`${baseUrl}${path}`);
+  if (
+    url.origin !== portalOrigin ||
+    !url.pathname.startsWith('/santaba/rest/') ||
+    url.search !== '' ||
+    url.hash !== ''
+  ) {
+    throw new MCPError(
+      'Invalid LogicMonitor API path: resolved URL escapes the LogicMonitor REST API scope.',
+      ErrorCodes.INVALID_PARAMETERS,
+      { reason: 'url_scope_violation' },
+      ['Verify all resource IDs and path parameters are valid'],
+    );
+  }
+
+  return url;
+}
 
 /** Valid LogicMonitor portal subdomain (single DNS label, 1-63 chars). */
 export const LM_COMPANY_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
@@ -220,7 +344,7 @@ export class BaseClient {
     body?: unknown,
     params?: Record<string, string | number | boolean>,
   ): Promise<T> {
-    const url = new URL(`${this.baseUrl}${path}`);
+    const url = assertSafeApiPath(path, this.baseUrl, this.portalOrigin);
 
     if (params) {
       Object.entries(params).forEach(([key, value]) => {
@@ -250,16 +374,16 @@ export class BaseClient {
     this.logger?.('debug', 'LM API Request', {
       method,
       path,
-      url: url.toString(),
+      url: sanitizeUrlForLogging(url),
       params,
       timeout: this.timeout,
       headers: {
         ...(headers['Content-Type'] ? { 'Content-Type': headers['Content-Type'] } : {}),
         'Accept': headers['Accept'],
         'X-Version': headers['X-Version'],
-        'Authorization': headers['Authorization'] ? `${headers['Authorization'].substring(0, 20)}...` : 'none',
+        'Authorization': headers['Authorization'] ? 'Bearer [REDACTED]' : 'none',
       },
-      body: body ? (serializedBody!.length > 500 ? `${serializedBody!.substring(0, 500)}... (truncated)` : body) : undefined,
+      body: body !== undefined ? sanitizeBodyForLogging(body) : undefined,
     });
 
     // Retry loop: re-issue the request on HTTP 429 with a bounded backoff.
@@ -272,6 +396,7 @@ export class BaseClient {
       const options: RequestInit = {
         method,
         headers,
+        redirect: 'manual',
         signal: controller.signal,
       };
 
@@ -284,6 +409,18 @@ export class BaseClient {
 
       try {
         response = await fetch(url.toString(), options);
+        if (response.status >= 300 && response.status < 400) {
+          await response.text().catch(() => '');
+          throw new LogicMonitorApiError(
+            `LogicMonitor API Error: unexpected redirect (${response.status})`,
+            {
+              status: response.status,
+              errorMessage: 'Unexpected HTTP redirect blocked to protect credentials',
+              path,
+              duration: Date.now() - startTime,
+            },
+          );
+        }
         data = await this.parseResponseBody(response);
 
         const duration = Date.now() - startTime;
@@ -315,12 +452,11 @@ export class BaseClient {
             status: response.status,
             duration_ms: duration,
             path,
-            url: url.toString(),
+            url: sanitizeUrlForLogging(url),
             error: data.errmsg || response.statusText,
             errorMessage: data.errorMessage,
             errorCode: data.errorCode,
-            errorDetail: data.errorDetail,
-            fullResponse: data,
+            errorDetail: sanitizeBodyForLogging(data.errorDetail),
             rateLimit: rateLimitInfo,
           });
         }
@@ -409,7 +545,7 @@ export class BaseClient {
     contentType: string,
     params?: Record<string, string | number | boolean>,
   ): Promise<T> {
-    const url = new URL(`${this.baseUrl}${path}`);
+    const url = assertSafeApiPath(path, this.baseUrl, this.portalOrigin);
 
     if (params) {
       Object.entries(params).forEach(([key, value]) => {
@@ -430,7 +566,7 @@ export class BaseClient {
     this.logger?.('debug', 'LM API Multipart Request', {
       method: 'POST',
       path,
-      url: url.toString(),
+      url: sanitizeUrlForLogging(url),
       fileName,
       contentType,
       params,
@@ -453,8 +589,21 @@ export class BaseClient {
           method: 'POST',
           headers,
           body: form,
+          redirect: 'manual',
           signal: controller.signal,
         });
+        if (response.status >= 300 && response.status < 400) {
+          await response.text().catch(() => '');
+          throw new LogicMonitorApiError(
+            `LogicMonitor API Error: unexpected redirect (${response.status})`,
+            {
+              status: response.status,
+              errorMessage: 'Unexpected HTTP redirect blocked to protect credentials',
+              path,
+              duration: Date.now() - startTime,
+            },
+          );
+        }
         data = await this.parseResponseBody(response);
 
         if (!response.ok) {

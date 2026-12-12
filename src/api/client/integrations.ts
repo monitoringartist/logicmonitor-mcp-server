@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class IntegrationsClient extends BaseClient {
   // Integration audit logs
@@ -24,7 +24,7 @@ export class IntegrationsClient extends BaseClient {
   }
 
   async getIntegration(integrationId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/integrations/${integrationId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/setting/integrations/${encodePathSegment(integrationId, 'integrationId')}`, undefined, params);
   }
 
   async createIntegration(integration: any) {
@@ -32,11 +32,11 @@ export class IntegrationsClient extends BaseClient {
   }
 
   async updateIntegration(integrationId: number, integration: any) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/integrations/${integrationId}`, integration);
+    return this.request<LMResponse<any>>('PATCH', `/setting/integrations/${encodePathSegment(integrationId, 'integrationId')}`, integration);
   }
 
   async deleteIntegration(integrationId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/integrations/${integrationId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/integrations/${encodePathSegment(integrationId, 'integrationId')}`);
   }
 
   // Ansible Playbook Integrations
@@ -47,14 +47,14 @@ export class IntegrationsClient extends BaseClient {
   async getAnsibleIntegration(integrationId: number, params?: { fields?: string }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/setting/integrations/ansible/${integrationId}`,
+      `/setting/integrations/ansible/${encodePathSegment(integrationId, 'integrationId')}`,
       undefined,
       this.cleanParams(params || {}),
     );
   }
 
   async updateAnsibleIntegration(integrationId: number, integration: any) {
-    return this.request<LMResponse<any>>('PUT', `/setting/integrations/ansible/${integrationId}`, integration);
+    return this.request<LMResponse<any>>('PUT', `/setting/integrations/ansible/${encodePathSegment(integrationId, 'integrationId')}`, integration);
   }
 
   // Action Tools (Playbooks)
@@ -65,7 +65,7 @@ export class IntegrationsClient extends BaseClient {
   async listResourceActionTools(deviceId: number, params?: { fields?: string }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/setting/actiontools/${deviceId}`,
+      `/setting/actiontools/${encodePathSegment(deviceId, 'deviceId')}`,
       undefined,
       this.cleanParams(params || {}),
     );

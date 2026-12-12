@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse } from './base-client.js';
+import { BaseClient, LMResponse, encodePathSegment } from './base-client.js';
 
 export class MiscClient extends BaseClient {
   // Contract / usage info
@@ -41,13 +41,13 @@ export class MiscClient extends BaseClient {
   async getTenantRegistration(registrationId: number, params?: { fields?: string }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/setting/tenants/registrations/${registrationId}`,
+      `/setting/tenants/registrations/${encodePathSegment(registrationId, 'registrationId')}`,
       undefined,
       this.cleanParams(params || {}),
     );
   }
 
   async updateTenantRegistration(registrationId: number, registration: any) {
-    return this.request<LMResponse<any>>('PUT', `/setting/tenants/registrations/${registrationId}`, registration);
+    return this.request<LMResponse<any>>('PUT', `/setting/tenants/registrations/${encodePathSegment(registrationId, 'registrationId')}`, registration);
   }
 }

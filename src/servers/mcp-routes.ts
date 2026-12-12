@@ -19,7 +19,10 @@ import {
   HTTPSessionInfo,
   InMemoryEventStore,
 } from './streamable-http.js';
-import { LoggerFn } from './logger.js';
+import { fingerprintId, LoggerFn } from './logger.js';
+
+export const MAX_ACTIVE_MCP_SESSIONS = 1_000;
+export const HTTP_SESSION_IDLE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
 export interface McpRoutesDeps {
   appConfig: ServerConfig;
@@ -34,15 +37,30 @@ export interface McpRoutesDeps {
   authLimiter: RequestHandler;
   ensureAuthenticated: RequestHandler;
   log: LoggerFn;
+  /** Maximum concurrent stateful HTTP + SSE sessions (default: 1000). */
+  maxActiveSessions?: number;
+  /** Idle TTL for stateful HTTP sessions in milliseconds (default: 30 minutes). */
+  httpSessionIdleTtlMs?: number;
 }
 
 export interface McpRoutesHandle {
   getActiveCounts: () => { mcp: number; http: number };
 }
 
+function getRequesterPrincipalId(req: Request): string {
+  const user = (req as any).user;
+  if (user?.id !== undefined && user?.id !== null && String(user.id).length > 0) {
+    return String(user.id);
+  }
+  if (user?.username) {
+    return String(user.username);
+  }
+  return 'anonymous';
+}
+
 /**
  * Registers MCP SSE and Streamable HTTP endpoints and manages per-session
- * `Server` instances with scope validation and error formatting.
+ * `Server` instances with scope validation, user-ownership binding, and error formatting.
  */
 export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesHandle {
   const {
@@ -58,51 +76,45 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
     authLimiter,
     ensureAuthenticated,
     log,
+    maxActiveSessions = MAX_ACTIVE_MCP_SESSIONS,
+    httpSessionIdleTtlMs = HTTP_SESSION_IDLE_TTL_MS,
   } = deps;
 
   const mcpServers = new Map<string, { serverInstance: any; cleanup: () => Promise<void> }>();
   const httpSessions = new Map<string, HTTPSessionInfo>();
   const sseTransports = new Map<string, SSEServerTransport>();
-  const sessionBearerTokens = new Map<string, string>();
-  const sessionClientCapabilities = new Map<string, any>();
   const eventStore = new InMemoryEventStore();
+
+  function cleanupSessionMaps(sessionId: string) {
+    mcpServers.delete(sessionId);
+    sessionScopes.delete(sessionId);
+  }
+
+  function pruneIdleHttpSessions(): void {
+    const cutoff = Date.now() - httpSessionIdleTtlMs;
+    for (const [sid, info] of httpSessions.entries()) {
+      if (info.lastActivityAt !== undefined && info.lastActivityAt < cutoff) {
+        httpSessions.delete(sid);
+        cleanupSessionMaps(sid);
+        void info.cleanup().catch(() => {});
+      }
+    }
+  }
 
   function createMCPServer(
     sessionId?: string,
     options?: { userScope?: string; silentCleanup?: boolean },
   ): { server: Server; cleanup: () => Promise<void> } {
-    const customToken = sessionId ? sessionBearerTokens.get(sessionId) : undefined;
-    let handlers = lmHandlers;
-    let client = lmClient;
-
-    if (customToken) {
-      log('debug', 'Using custom LM bearer token from session', { sessionId });
-      client = new LogicMonitorClient({
-        company: appConfig.lmCompany,
-        bearerToken: customToken,
-        username: appConfig.lmUsername,
-        password: appConfig.lmPassword,
-        jsessionId: appConfig.lmJsessionId,
-        logger: log,
-      });
-      handlers = new LogicMonitorHandlers(client, {
-        collapseToolsLevel1: appConfig.collapseToolsLevel1,
-        collapseToolsLevel2: appConfig.collapseToolsLevel2,
-        readOnly: appConfig.readOnly,
-        enableExperimentalTools: appConfig.enableExperimentalTools,
-        enabledTools: appConfig.enabledTools,
-      });
-    }
-
-    const userScope = options?.userScope ?? (sessionId ? sessionScopes.get(sessionId) || 'mcp:tools' : 'mcp:tools');
+    const initialUserScope =
+      options?.userScope ?? (sessionId ? sessionScopes.get(sessionId) || 'mcp:tools' : 'mcp:tools');
 
     const { server, cleanup, startNotificationIntervals } = createServer({
       version,
       tools,
-      lmClient: client,
-      lmHandlers: handlers,
+      lmClient,
+      lmHandlers,
       sessionId,
-      userScope,
+      userScope: initialUserScope,
       enablePeriodicUpdates: false,
       silentCleanup: options?.silentCleanup,
     });
@@ -116,6 +128,11 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
       const progressToken = ctx.mcpReq._meta?.progressToken ?? request.params._meta?.progressToken;
 
       try {
+        // Re-read the latest request scope from sessionScopes so scope changes on
+        // subsequent requests in a stateful session take effect immediately.
+        const effectiveUserScope =
+          (sessionId ? sessionScopes.get(sessionId) : undefined) ?? initialUserScope;
+
         let scopedToolName = name;
         let scopedReadOnlyHint: boolean | undefined;
         if (collapseRoutes) {
@@ -129,7 +146,11 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
           }
         }
 
-        const scopeValidation = ScopeManager.validateToolScopes(scopedToolName, userScope, scopedReadOnlyHint);
+        const scopeValidation = ScopeManager.validateToolScopes(
+          scopedToolName,
+          effectiveUserScope,
+          scopedReadOnlyHint,
+        );
 
         if (!scopeValidation.valid) {
           log('warn', 'Insufficient scope for tool execution', {
@@ -159,27 +180,7 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
           };
         }
 
-        let currentHandlers = handlers;
-        const currentCustomToken = sessionId ? sessionBearerTokens.get(sessionId) : undefined;
-
-        if (currentCustomToken && currentCustomToken !== customToken) {
-          log('debug', 'Using updated custom LM bearer token from session', { sessionId });
-          const customClient = new LogicMonitorClient({
-            company: appConfig.lmCompany,
-            bearerToken: currentCustomToken,
-            username: appConfig.lmUsername,
-            password: appConfig.lmPassword,
-            jsessionId: appConfig.lmJsessionId,
-            logger: log,
-          });
-          currentHandlers = new LogicMonitorHandlers(customClient, {
-            collapseToolsLevel1: appConfig.collapseToolsLevel1,
-            collapseToolsLevel2: appConfig.collapseToolsLevel2,
-            readOnly: appConfig.readOnly,
-            enableExperimentalTools: appConfig.enableExperimentalTools,
-            enabledTools: appConfig.enabledTools,
-          });
-        } else if (!currentHandlers) {
+        if (!lmHandlers) {
           throw new Error('LogicMonitor credentials not configured.');
         }
 
@@ -201,13 +202,13 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
           : undefined;
 
         log('debug', 'Executing tool', { tool: name, withProgress: progressToken !== undefined });
-        const result = await currentHandlers!.handleToolCall(name, args || {}, progressCallback);
+        const result = await lmHandlers.handleToolCall(name, args || {}, progressCallback);
 
         return {
           content: [
             {
               type: 'text',
-              text: currentHandlers!.formatResponse(result),
+              text: lmHandlers.formatResponse(result),
             },
           ],
         };
@@ -226,26 +227,30 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
     return { server, cleanup };
   }
 
-  function cleanupSessionMaps(sessionId: string) {
-    mcpServers.delete(sessionId);
-    sessionClientCapabilities.delete(sessionId);
-    sessionScopes.delete(sessionId);
-    sessionBearerTokens.delete(sessionId);
-  }
-
   // Legacy SSE transport
   if (transportMode !== 'http-only') {
     const sseMessagePath = `${endpointPath}/message`;
 
     app.get(`${endpointPath}/sse`, authLimiter, ensureAuthenticated, async (req: Request, res: Response) => {
+      pruneIdleHttpSessions();
+      if (sseTransports.size + httpSessions.size >= maxActiveSessions) {
+        res.status(503).json({
+          error: 'service_unavailable',
+          error_description: 'Maximum active MCP sessions reached',
+        });
+        return;
+      }
+
       const username = (req.user as any)?.username;
+      const ownerId = getRequesterPrincipalId(req);
       const tokenScope = (req as any)?.tokenScope as string | undefined;
       log('info', 'New MCP SSE connection', { username });
 
       await handleSSEConnection(req, res, {
         messageEndpoint: sseMessagePath,
         transports: sseTransports,
-        getSessionId: (r) => (r.session as any)?.id || crypto.randomBytes(8).toString('hex'),
+        ownerId,
+        getSessionId: () => crypto.randomUUID(),
         getOrCreateServer: (sessionId) => {
           if (tokenScope) {
             sessionScopes.set(sessionId, tokenScope);
@@ -262,14 +267,23 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
           };
         },
         onClose: async (sessionId) => {
-          log('info', 'MCP SSE connection closed', { username, sessionId });
+          log('info', 'MCP SSE connection closed', { username, sessionTag: fingerprintId(sessionId) });
           cleanupSessionMaps(sessionId);
         },
       });
     });
 
     app.post(sseMessagePath, authLimiter, ensureAuthenticated, async (req: Request, res: Response) => {
-      await handleSSEMessage(req, res, sseTransports);
+      const requesterId = getRequesterPrincipalId(req);
+      const tokenScope = (req as any)?.tokenScope as string | undefined;
+      await handleSSEMessage(req, res, sseTransports, {
+        requesterId,
+        onAuthorizedMessage: (transport) => {
+          if (transport.serverSessionId && tokenScope) {
+            sessionScopes.set(transport.serverSessionId, tokenScope);
+          }
+        },
+      });
     });
   }
 
@@ -298,12 +312,13 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
 
     const handleStreamableHttp = async (req: Request, res: Response) => {
       const username = (req.user as any)?.username;
+      const ownerId = getRequesterPrincipalId(req);
       const tokenScope = (req as any)?.tokenScope as string | undefined;
       const reqSessionId = req.headers['mcp-session-id'] as string | undefined;
       log('debug', 'MCP HTTP request', {
         method: req.method,
         username,
-        sessionId: reqSessionId,
+        sessionTag: fingerprintId(reqSessionId),
         stateless: isStateless,
       });
 
@@ -318,17 +333,31 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
         return;
       }
 
+      pruneIdleHttpSessions();
+      if (!reqSessionId && sseTransports.size + httpSessions.size >= maxActiveSessions) {
+        res.status(503).json({
+          jsonrpc: '2.0',
+          error: {
+            code: -32000,
+            message: 'Service Unavailable: Maximum active MCP sessions reached',
+          },
+          id: null,
+        });
+        return;
+      }
+
       if (req.method === 'DELETE' && reqSessionId) {
         log('info', 'MCP HTTP session termination requested by client (DELETE)', {
           username,
-          sessionId: reqSessionId,
+          sessionTag: fingerprintId(reqSessionId),
         });
       }
 
       await handleHTTPRequest(req, res, {
+        ownerId,
         getSession: (sessionId) => httpSessions.get(sessionId),
         createSession: (sessionId) => {
-          log('debug', 'Creating new MCP HTTP session', { username, sessionId });
+          log('debug', 'Creating new MCP HTTP session', { username, sessionTag: fingerprintId(sessionId) });
           if (tokenScope) {
             sessionScopes.set(sessionId, tokenScope);
           }
@@ -336,17 +365,29 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
         },
         onSessionInitialized: (sessionId, sessionInfo) => {
           httpSessions.set(sessionId, sessionInfo);
-          log('info', 'MCP HTTP session initialized', { username, sessionId });
+          log('info', 'MCP HTTP session initialized', { username, sessionTag: fingerprintId(sessionId) });
+        },
+        onBeforeSessionRequest: (sessionId) => {
+          if (tokenScope) {
+            sessionScopes.set(sessionId, tokenScope);
+          }
+        },
+        onSessionForbidden: (sessionId, method) => {
+          log('warn', 'Blocked cross-user MCP HTTP session access (403)', {
+            method,
+            username,
+            sessionTag: fingerprintId(sessionId),
+          });
         },
         onSessionNotFound: (sessionId, method) => {
           log('warn', 'MCP HTTP session not found (404)', {
             method,
             username,
-            sessionId,
+            sessionTag: fingerprintId(sessionId),
           });
         },
         onClose: async (sessionId) => {
-          log('info', 'MCP HTTP session terminated', { username, sessionId });
+          log('info', 'MCP HTTP session terminated', { username, sessionTag: fingerprintId(sessionId) });
           httpSessions.delete(sessionId);
           cleanupSessionMaps(sessionId);
         },
@@ -354,7 +395,7 @@ export function registerMcpRoutes(app: Express, deps: McpRoutesDeps): McpRoutesH
         onError: (error, sessionId) => {
           log('error', 'Error handling MCP HTTP request', {
             error: error.message,
-            sessionId,
+            sessionTag: fingerprintId(sessionId),
             username,
           });
         },

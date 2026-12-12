@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class AlertsClient extends BaseClient {
   // Alert Management
@@ -21,17 +21,17 @@ export class AlertsClient extends BaseClient {
   }
 
   async getAlert(alertId: string, params?: { fields?: string; needMessage?: boolean }) {
-    return this.request<LMResponse<any>>('GET', `/alert/alerts/${alertId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/alert/alerts/${encodePathSegment(alertId, 'alertId')}`, undefined, params);
   }
 
   async acknowledgeAlert(alertId: string, ackComment?: string) {
-    return this.request<LMResponse<any>>('POST', `/alert/alerts/${alertId}/ack`, {
+    return this.request<LMResponse<any>>('POST', `/alert/alerts/${encodePathSegment(alertId, 'alertId')}/ack`, {
       ackComment: ackComment || 'Acknowledged via MCP',
     });
   }
 
   async addAlertNote(alertId: string, note: string) {
-    return this.request<LMResponse<any>>('POST', `/alert/alerts/${alertId}/note`, {
+    return this.request<LMResponse<any>>('POST', `/alert/alerts/${encodePathSegment(alertId, 'alertId')}/note`, {
       note,
     });
   }
@@ -54,7 +54,7 @@ export class AlertsClient extends BaseClient {
   }
 
   async getAlertRule(ruleId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/alert/rules/${ruleId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/setting/alert/rules/${encodePathSegment(ruleId, 'ruleId')}`, undefined, params);
   }
 
   async createAlertRule(rule: any) {
@@ -62,11 +62,11 @@ export class AlertsClient extends BaseClient {
   }
 
   async updateAlertRule(ruleId: number, rule: any) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/alert/rules/${ruleId}`, rule);
+    return this.request<LMResponse<any>>('PATCH', `/setting/alert/rules/${encodePathSegment(ruleId, 'ruleId')}`, rule);
   }
 
   async deleteAlertRule(ruleId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/alert/rules/${ruleId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/alert/rules/${encodePathSegment(ruleId, 'ruleId')}`);
   }
 
   // Action Chains
@@ -86,7 +86,7 @@ export class AlertsClient extends BaseClient {
   }
 
   async getActionChain(actionChainId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/action/chains/${actionChainId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('GET', `/setting/action/chains/${encodePathSegment(actionChainId, 'actionChainId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async createActionChain(actionChain: any) {
@@ -94,11 +94,11 @@ export class AlertsClient extends BaseClient {
   }
 
   async updateActionChain(actionChainId: number, actionChain: any) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/action/chains/${actionChainId}`, actionChain);
+    return this.request<LMResponse<any>>('PATCH', `/setting/action/chains/${encodePathSegment(actionChainId, 'actionChainId')}`, actionChain);
   }
 
   async deleteActionChain(actionChainId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/action/chains/${actionChainId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/action/chains/${encodePathSegment(actionChainId, 'actionChainId')}`);
   }
 
   // Action Rules
@@ -118,7 +118,7 @@ export class AlertsClient extends BaseClient {
   }
 
   async getActionRule(actionRuleId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/action/rules/${actionRuleId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('GET', `/setting/action/rules/${encodePathSegment(actionRuleId, 'actionRuleId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async createActionRule(actionRule: any) {
@@ -126,23 +126,23 @@ export class AlertsClient extends BaseClient {
   }
 
   async updateActionRule(actionRuleId: number, actionRule: any) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/action/rules/${actionRuleId}`, actionRule);
+    return this.request<LMResponse<any>>('PATCH', `/setting/action/rules/${encodePathSegment(actionRuleId, 'actionRuleId')}`, actionRule);
   }
 
   async deleteActionRule(actionRuleId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/action/rules/${actionRuleId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/action/rules/${encodePathSegment(actionRuleId, 'actionRuleId')}`);
   }
 
   async setActionRuleStatus(actionRuleId: number, enabled: boolean) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/action/rules/${actionRuleId}/status`, { enabled });
+    return this.request<LMResponse<any>>('PATCH', `/setting/action/rules/${encodePathSegment(actionRuleId, 'actionRuleId')}/status`, { enabled });
   }
 
   async getActionRuleStatus(actionRuleId: number) {
-    return this.request<LMResponse<any>>('GET', `/setting/action/rules/${actionRuleId}/status`);
+    return this.request<LMResponse<any>>('GET', `/setting/action/rules/${encodePathSegment(actionRuleId, 'actionRuleId')}/status`);
   }
 
   // Alert escalation
   async escalateAlert(alertId: string) {
-    return this.request<LMResponse<any>>('POST', `/alert/alerts/${encodeURIComponent(alertId)}/escalate`, {});
+    return this.request<LMResponse<any>>('POST', `/alert/alerts/${encodePathSegment(alertId, 'alertId')}/escalate`, {});
   }
 }

@@ -53,11 +53,15 @@ export function validateFields(toolName: string, fields: unknown): void {
   if (typeof fields !== 'string' || fields.trim() === '') {
     return;
   }
-  const schemaName = TOOL_FIELD_SCHEMA[toolName];
+  const schemaName = Object.prototype.hasOwnProperty.call(TOOL_FIELD_SCHEMA, toolName)
+    ? TOOL_FIELD_SCHEMA[toolName]
+    : undefined;
   if (!schemaName) {
     return;
   }
-  const valid = FIELD_SCHEMAS[schemaName];
+  const valid = Object.prototype.hasOwnProperty.call(FIELD_SCHEMAS, schemaName)
+    ? FIELD_SCHEMAS[schemaName]
+    : undefined;
   if (!valid || valid.length === 0) {
     return;
   }

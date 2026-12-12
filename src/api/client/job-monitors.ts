@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class JobMonitorsClient extends BaseClient {
   // Job Monitors (BatchJobs)
@@ -19,7 +19,7 @@ export class JobMonitorsClient extends BaseClient {
   }
 
   async getJobMonitor(jobMonitorId: number, params?: { format?: string; fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/batchjobs/${jobMonitorId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('GET', `/setting/batchjobs/${encodePathSegment(jobMonitorId, 'jobMonitorId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async createJobMonitor(jobMonitor: any) {
@@ -27,11 +27,11 @@ export class JobMonitorsClient extends BaseClient {
   }
 
   async updateJobMonitor(jobMonitorId: number, jobMonitor: any, params?: { reason?: string }) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/batchjobs/${jobMonitorId}`, jobMonitor, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('PATCH', `/setting/batchjobs/${encodePathSegment(jobMonitorId, 'jobMonitorId')}`, jobMonitor, this.cleanParams(params || {}));
   }
 
   async deleteJobMonitor(jobMonitorId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/batchjobs/${jobMonitorId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/batchjobs/${encodePathSegment(jobMonitorId, 'jobMonitorId')}`);
   }
 
   async importJobMonitor(content: string, format: 'json' | 'xml', params?: {

@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class ConfigsourcesClient extends BaseClient {
   // ConfigSources
@@ -19,7 +19,7 @@ export class ConfigsourcesClient extends BaseClient {
   }
 
   async getConfigSource(configSourceId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/configsources/${configSourceId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/setting/configsources/${encodePathSegment(configSourceId, 'configSourceId')}`, undefined, params);
   }
 
   async createConfigSource(configSource: any) {
@@ -29,14 +29,14 @@ export class ConfigsourcesClient extends BaseClient {
   async updateConfigSource(configSourceId: number, configSource: any, params?: { reason?: string }) {
     return this.request<LMResponse<any>>(
       'PATCH',
-      `/setting/configsources/${configSourceId}`,
+      `/setting/configsources/${encodePathSegment(configSourceId, 'configSourceId')}`,
       configSource,
       params,
     );
   }
 
   async deleteConfigSource(configSourceId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/configsources/${configSourceId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/configsources/${encodePathSegment(configSourceId, 'configSourceId')}`);
   }
 
   async importConfigSource(content: string, format: 'json' | 'xml', params?: {
@@ -61,6 +61,6 @@ export class ConfigsourcesClient extends BaseClient {
 
   // ConfigSource update reasons
   async getConfigSourceUpdateReasons(configSourceId: number, params?: { size?: number; offset?: number; filter?: string; fields?: string }) {
-    return this.request<LMListResponse<any>>('GET', `/setting/configsources/${configSourceId}/updatereasons`, undefined, this.cleanParams(params || {}));
+    return this.request<LMListResponse<any>>('GET', `/setting/configsources/${encodePathSegment(configSourceId, 'configSourceId')}/updatereasons`, undefined, this.cleanParams(params || {}));
   }
 }

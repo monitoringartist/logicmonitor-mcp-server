@@ -6,7 +6,6 @@
  */
 
 import https from 'https';
-import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -41,6 +40,7 @@ export interface SwaggerSpec {
 }
 
 const SWAGGER_URL = 'https://www.logicmonitor.com/swagger-ui-master/api-v3/dist/swagger.json';
+const ALLOWED_SWAGGER_HOSTS = new Set(['www.logicmonitor.com']);
 const PINNED_SWAGGER_PATH = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../../spec/lm-swagger-v3.json',
@@ -48,6 +48,7 @@ const PINNED_SWAGGER_PATH = path.resolve(
 const SWAGGER_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_REDIRECTS = 5;
+const MAX_SWAGGER_BYTES = 25 * 1024 * 1024; // 25 MiB cap against unbounded memory growth
 
 let cachedSwagger: SwaggerSpec | null = null;
 let cachedSwaggerAt = 0;
@@ -101,11 +102,27 @@ export const LM_RESOURCE_TEMPLATES: LMResourceTemplate[] = [
 ];
 
 /**
- * Fetches content from a URL using HTTPS or HTTP with timeout and redirect limit.
+ * Validates that a Swagger fetch URL stays on HTTPS and an allowlisted LogicMonitor host.
+ */
+export function isAllowedSwaggerUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'https:' && ALLOWED_SWAGGER_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Fetches content from an allowlisted HTTPS URL with timeout, strict redirect host
+ * validation, and a bounded response size limit.
  */
 async function fetchUrl(url: string, redirectsRemaining = MAX_REDIRECTS): Promise<string> {
+  if (!isAllowedSwaggerUrl(url)) {
+    throw new Error(`Disallowed Swagger fetch URL: ${url}`);
+  }
+
   return new Promise((resolve, reject) => {
-    const protocol = url.startsWith('https:') ? https : http;
     const urlObj = new URL(url);
 
     const options = {
@@ -119,12 +136,16 @@ async function fetchUrl(url: string, redirectsRemaining = MAX_REDIRECTS): Promis
       },
     };
 
-    const req = protocol.get(options, (res) => {
-      if (res.statusCode === 301 || res.statusCode === 302) {
+    const req = https.get(options, (res) => {
+      if (res.statusCode === 301 || res.statusCode === 302 || res.statusCode === 307 || res.statusCode === 308) {
         const redirectUrl = res.headers.location;
         res.resume();
         if (redirectUrl && redirectsRemaining > 0) {
           const resolvedUrl = new URL(redirectUrl, url).toString();
+          if (!isAllowedSwaggerUrl(resolvedUrl)) {
+            reject(new Error(`Blocked redirect to disallowed host or scheme: ${resolvedUrl}`));
+            return;
+          }
           fetchUrl(resolvedUrl, redirectsRemaining - 1).then(resolve).catch(reject);
           return;
         }
@@ -138,13 +159,26 @@ async function fetchUrl(url: string, redirectsRemaining = MAX_REDIRECTS): Promis
         return;
       }
 
-      let data = '';
-      res.on('data', (chunk) => {
-        data += chunk;
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+      let aborted = false;
+
+      res.on('data', (chunk: Buffer | string) => {
+        if (aborted) return;
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        totalBytes += buf.length;
+        if (totalBytes > MAX_SWAGGER_BYTES) {
+          aborted = true;
+          req.destroy(new Error(`Swagger response exceeded maximum allowed size (${MAX_SWAGGER_BYTES} bytes)`));
+          return;
+        }
+        chunks.push(buf);
       });
 
       res.on('end', () => {
-        resolve(data);
+        if (!aborted) {
+          resolve(Buffer.concat(chunks).toString('utf8'));
+        }
       });
     });
 

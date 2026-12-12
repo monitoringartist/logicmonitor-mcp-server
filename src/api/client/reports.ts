@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class ReportsClient extends BaseClient {
   // Reports
@@ -19,7 +19,7 @@ export class ReportsClient extends BaseClient {
   }
 
   async getReport(reportId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/report/reports/${reportId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/report/reports/${encodePathSegment(reportId, 'reportId')}`, undefined, params);
   }
 
   async createReport(report: any) {
@@ -27,21 +27,21 @@ export class ReportsClient extends BaseClient {
   }
 
   async updateReport(reportId: number, report: any) {
-    return this.request<LMResponse<any>>('PATCH', `/report/reports/${reportId}`, report);
+    return this.request<LMResponse<any>>('PATCH', `/report/reports/${encodePathSegment(reportId, 'reportId')}`, report);
   }
 
   async deleteReport(reportId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/report/reports/${reportId}`);
+    return this.request<LMResponse<any>>('DELETE', `/report/reports/${encodePathSegment(reportId, 'reportId')}`);
   }
 
   async generateReport(reportId: number, body?: { withAdminId?: number; receiveEmails?: string }) {
-    return this.request<LMResponse<any>>('POST', `/report/reports/${reportId}/executions`, body || {});
+    return this.request<LMResponse<any>>('POST', `/report/reports/${encodePathSegment(reportId, 'reportId')}/executions`, body || {});
   }
 
   async getReportTaskResult(reportId: number, taskId: string) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/report/reports/${reportId}/tasks/${encodeURIComponent(taskId)}`,
+      `/report/reports/${encodePathSegment(reportId, 'reportId')}/tasks/${encodePathSegment(taskId, 'taskId')}`,
     );
   }
 
@@ -63,7 +63,7 @@ export class ReportsClient extends BaseClient {
   }
 
   async getReportGroup(groupId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/report/groups/${groupId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/report/groups/${encodePathSegment(groupId, 'groupId')}`, undefined, params);
   }
 
   async createReportGroup(group: any) {
@@ -71,10 +71,10 @@ export class ReportsClient extends BaseClient {
   }
 
   async updateReportGroup(groupId: number, group: any) {
-    return this.request<LMResponse<any>>('PATCH', `/report/groups/${groupId}`, group);
+    return this.request<LMResponse<any>>('PATCH', `/report/groups/${encodePathSegment(groupId, 'groupId')}`, group);
   }
 
   async deleteReportGroup(groupId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/report/groups/${groupId}`);
+    return this.request<LMResponse<any>>('DELETE', `/report/groups/${encodePathSegment(groupId, 'groupId')}`);
   }
 }

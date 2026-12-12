@@ -253,6 +253,10 @@ export interface HTTPSessionInfo {
   transport: NodeStreamableHTTPServerTransport;
   sessionId: string;
   cleanup: () => Promise<void>;
+  /** Authenticated principal that created this session (prevents cross-user hijacking). */
+  ownerId?: string;
+  /** Timestamp (ms) of most recent activity on this session for idle eviction. */
+  lastActivityAt?: number;
 }
 
 export interface HTTPSessionCallbacks {
@@ -260,9 +264,13 @@ export interface HTTPSessionCallbacks {
   createSession: (sessionId: string) => { server: Server; cleanup: () => Promise<void> };
   onSessionInitialized?: (sessionId: string, sessionInfo: HTTPSessionInfo) => void | Promise<void>;
   onSessionNotFound?: (sessionId: string, method: string) => void;
+  onSessionForbidden?: (sessionId: string, method: string) => void;
+  onBeforeSessionRequest?: (sessionId: string, sessionInfo: HTTPSessionInfo) => void;
   onClose: (sessionId: string) => void | Promise<void>;
   eventStore?: EventStore;
   onError?: (error: Error, sessionId?: string) => void;
+  /** Authenticated principal ID for this request. */
+  ownerId?: string;
 }
 
 /**
@@ -291,6 +299,22 @@ export async function handleHTTPRequest(
       });
       return;
     }
+
+    if (sessionInfo.ownerId && callbacks.ownerId && sessionInfo.ownerId !== callbacks.ownerId) {
+      callbacks.onSessionForbidden?.(sessionId, req.method);
+      res.status(403).json({
+        jsonrpc: '2.0',
+        error: {
+          code: -32003,
+          message: 'Forbidden: Session belongs to a different authenticated user',
+        },
+        id: null,
+      });
+      return;
+    }
+
+    sessionInfo.lastActivityAt = Date.now();
+    callbacks.onBeforeSessionRequest?.(sessionId, sessionInfo);
 
     try {
       await sessionInfo.transport.handleRequest(
@@ -381,6 +405,8 @@ export async function handleHTTPRequest(
         transport,
         sessionId: sid,
         cleanup,
+        ownerId: callbacks.ownerId,
+        lastActivityAt: Date.now(),
       };
       if (callbacks.onSessionInitialized) {
         await callbacks.onSessionInitialized(sid, info);

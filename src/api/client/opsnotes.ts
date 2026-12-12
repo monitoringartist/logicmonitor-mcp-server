@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class OpsnotesClient extends BaseClient {
   // OpsNotes
@@ -19,7 +19,7 @@ export class OpsnotesClient extends BaseClient {
   }
 
   async getOpsNote(opsNoteId: string, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/opsnotes/${opsNoteId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/setting/opsnotes/${encodePathSegment(opsNoteId, 'opsNoteId')}`, undefined, params);
   }
 
   async createOpsNote(opsNote: any) {
@@ -27,10 +27,10 @@ export class OpsnotesClient extends BaseClient {
   }
 
   async updateOpsNote(opsNoteId: string, opsNote: any) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/opsnotes/${opsNoteId}`, opsNote);
+    return this.request<LMResponse<any>>('PATCH', `/setting/opsnotes/${encodePathSegment(opsNoteId, 'opsNoteId')}`, opsNote);
   }
 
   async deleteOpsNote(opsNoteId: string) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/opsnotes/${opsNoteId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/opsnotes/${encodePathSegment(opsNoteId, 'opsNoteId')}`);
   }
 }

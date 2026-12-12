@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class UsersClient extends BaseClient {
   // Users
@@ -19,7 +19,7 @@ export class UsersClient extends BaseClient {
   }
 
   async getUser(userId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/admins/${userId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/setting/admins/${encodePathSegment(userId, 'userId')}`, undefined, params);
   }
 
   // Roles
@@ -40,7 +40,7 @@ export class UsersClient extends BaseClient {
   }
 
   async getRole(roleId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/roles/${roleId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/setting/roles/${encodePathSegment(roleId, 'roleId')}`, undefined, params);
   }
 
   async createRole(role: any) {
@@ -48,11 +48,11 @@ export class UsersClient extends BaseClient {
   }
 
   async updateRole(roleId: number, role: any) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/roles/${roleId}`, role);
+    return this.request<LMResponse<any>>('PATCH', `/setting/roles/${encodePathSegment(roleId, 'roleId')}`, role);
   }
 
   async deleteRole(roleId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/roles/${roleId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/roles/${encodePathSegment(roleId, 'roleId')}`);
   }
 
   // API Tokens
@@ -67,9 +67,9 @@ export class UsersClient extends BaseClient {
     const cleanedParams = this.cleanParams(otherParams);
 
     if (autoPaginate) {
-      return this.paginateAll<any>(`/setting/admins/${userId}/apitokens`, cleanedParams);
+      return this.paginateAll<any>(`/setting/admins/${encodePathSegment(userId, 'userId')}/apitokens`, cleanedParams);
     }
-    return this.request<LMListResponse<any>>('GET', `/setting/admins/${userId}/apitokens`, undefined, cleanedParams);
+    return this.request<LMListResponse<any>>('GET', `/setting/admins/${encodePathSegment(userId, 'userId')}/apitokens`, undefined, cleanedParams);
   }
 
   async createUser(user: any) {
@@ -79,20 +79,20 @@ export class UsersClient extends BaseClient {
   async updateUser(userId: number, user: any, params?: { changePassword?: boolean; validationOnly?: boolean }) {
     return this.request<LMResponse<any>>(
       'PATCH',
-      `/setting/admins/${userId}`,
+      `/setting/admins/${encodePathSegment(userId, 'userId')}`,
       user,
       this.cleanParams(params || {}),
     );
   }
 
   async deleteUser(userId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/admins/${userId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/admins/${encodePathSegment(userId, 'userId')}`);
   }
 
   async createApiToken(userId: number, token: any, params?: { type?: string }) {
     return this.request<LMResponse<any>>(
       'POST',
-      `/setting/admins/${userId}/apitokens`,
+      `/setting/admins/${encodePathSegment(userId, 'userId')}/apitokens`,
       token,
       this.cleanParams(params || {}),
     );
@@ -101,7 +101,7 @@ export class UsersClient extends BaseClient {
   async updateApiToken(userId: number, apiTokenId: number, token: any) {
     return this.request<LMResponse<any>>(
       'PATCH',
-      `/setting/admins/${userId}/apitokens/${apiTokenId}`,
+      `/setting/admins/${encodePathSegment(userId, 'userId')}/apitokens/${encodePathSegment(apiTokenId, 'apiTokenId')}`,
       token,
     );
   }
@@ -109,7 +109,7 @@ export class UsersClient extends BaseClient {
   async deleteApiToken(userId: number, apiTokenId: number) {
     return this.request<LMResponse<any>>(
       'DELETE',
-      `/setting/admins/${userId}/apitokens/${apiTokenId}`,
+      `/setting/admins/${encodePathSegment(userId, 'userId')}/apitokens/${encodePathSegment(apiTokenId, 'apiTokenId')}`,
     );
   }
 

@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 /**
  * LogicMonitor business services are not exposed under a dedicated `/service/*`
@@ -53,7 +53,7 @@ export class ServicesClient extends BaseClient {
   }
 
   async getService(serviceId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/device/devices/${serviceId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/device/devices/${encodePathSegment(serviceId, 'serviceId')}`, undefined, params);
   }
 
   async createService(service: any) {
@@ -64,11 +64,11 @@ export class ServicesClient extends BaseClient {
   }
 
   async updateService(serviceId: number, service: any) {
-    return this.request<LMResponse<any>>('PATCH', `/device/devices/${serviceId}`, service);
+    return this.request<LMResponse<any>>('PATCH', `/device/devices/${encodePathSegment(serviceId, 'serviceId')}`, service);
   }
 
   async deleteService(serviceId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/device/devices/${serviceId}`);
+    return this.request<LMResponse<any>>('DELETE', `/device/devices/${encodePathSegment(serviceId, 'serviceId')}`);
   }
 
   // Service Groups (device groups)
@@ -92,7 +92,7 @@ export class ServicesClient extends BaseClient {
   }
 
   async getServiceGroup(groupId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/device/groups/${groupId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/device/groups/${encodePathSegment(groupId, 'groupId')}`, undefined, params);
   }
 
   async createServiceGroup(group: any) {
@@ -100,11 +100,11 @@ export class ServicesClient extends BaseClient {
   }
 
   async updateServiceGroup(groupId: number, group: any) {
-    return this.request<LMResponse<any>>('PATCH', `/device/groups/${groupId}`, group);
+    return this.request<LMResponse<any>>('PATCH', `/device/groups/${encodePathSegment(groupId, 'groupId')}`, group);
   }
 
   async deleteServiceGroup(groupId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/device/groups/${groupId}`);
+    return this.request<LMResponse<any>>('DELETE', `/device/groups/${encodePathSegment(groupId, 'groupId')}`);
   }
 
   // Service Insights Rules
@@ -126,7 +126,7 @@ export class ServicesClient extends BaseClient {
   async getServiceInsightsRule(ruleId: string, params?: { fields?: string }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/serviceinsights/rules/${encodeURIComponent(ruleId)}`,
+      `/serviceinsights/rules/${encodePathSegment(ruleId, 'ruleId')}`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -137,17 +137,17 @@ export class ServicesClient extends BaseClient {
   }
 
   async updateServiceInsightsRule(ruleId: string, rule: any) {
-    return this.request<LMResponse<any>>('PUT', `/serviceinsights/rules/${encodeURIComponent(ruleId)}`, rule);
+    return this.request<LMResponse<any>>('PUT', `/serviceinsights/rules/${encodePathSegment(ruleId, 'ruleId')}`, rule);
   }
 
   async deleteServiceInsightsRule(ruleId: string) {
-    return this.request<LMResponse<any>>('DELETE', `/serviceinsights/rules/${encodeURIComponent(ruleId)}`);
+    return this.request<LMResponse<any>>('DELETE', `/serviceinsights/rules/${encodePathSegment(ruleId, 'ruleId')}`);
   }
 
   async getServiceInsightsRuleMetricList(ruleId: string, params?: { size?: number; offset?: number }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/serviceinsights/rules/${encodeURIComponent(ruleId)}/metricList`,
+      `/serviceinsights/rules/${encodePathSegment(ruleId, 'ruleId')}/metricList`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -156,7 +156,7 @@ export class ServicesClient extends BaseClient {
   async getServiceInsightsRuleReferredDatasources(ruleId: string, params?: { size?: number; offset?: number }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/serviceinsights/rules/${encodeURIComponent(ruleId)}/referreddatasources`,
+      `/serviceinsights/rules/${encodePathSegment(ruleId, 'ruleId')}/referreddatasources`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -165,7 +165,7 @@ export class ServicesClient extends BaseClient {
   async getServiceInsightsRuleStats(ruleId: string, params?: { size?: number; offset?: number }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/serviceinsights/rules/${encodeURIComponent(ruleId)}/stats`,
+      `/serviceinsights/rules/${encodePathSegment(ruleId, 'ruleId')}/stats`,
       undefined,
       this.cleanParams(params || {}),
     );

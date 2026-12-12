@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class TopologyClient extends BaseClient {
   // TopologySources
@@ -18,7 +18,7 @@ export class TopologyClient extends BaseClient {
   }
 
   async getTopologySource(topologySourceId: number, params?: { format?: string; fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/topologysources/${topologySourceId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('GET', `/setting/topologysources/${encodePathSegment(topologySourceId, 'topologySourceId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async createTopologySource(topologySource: any) {
@@ -26,11 +26,11 @@ export class TopologyClient extends BaseClient {
   }
 
   async updateTopologySource(topologySourceId: number, topologySource: any, params?: { reason?: string }) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/topologysources/${topologySourceId}`, topologySource, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('PATCH', `/setting/topologysources/${encodePathSegment(topologySourceId, 'topologySourceId')}`, topologySource, this.cleanParams(params || {}));
   }
 
   async deleteTopologySource(topologySourceId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/topologysources/${topologySourceId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/topologysources/${encodePathSegment(topologySourceId, 'topologySourceId')}`);
   }
 
   async importTopologySource(content: string, params?: { handleConflict?: string; fieldsToPreserve?: string }) {
@@ -74,7 +74,7 @@ export class TopologyClient extends BaseClient {
   async getTopology(topologyId: number, params?: { fields?: string }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/topology/topologies/${topologyId}/data`,
+      `/topology/topologies/${encodePathSegment(topologyId, 'topologyId')}/data`,
       undefined,
       this.cleanParams(params || {}),
     );

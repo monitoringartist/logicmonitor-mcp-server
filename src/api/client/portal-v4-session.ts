@@ -9,6 +9,8 @@
 import { rateLimiter } from '../../utils/core/rate-limiter.js';
 import { LogicMonitorApiError } from '../../utils/core/lm-error.js';
 import { MCPError, ErrorCodes } from '../../utils/core/error-handler.js';
+import { sanitizeBodyForLogging, sanitizeUrlForLogging } from '../../servers/logger.js';
+import { assertSafeApiPath } from './base-client.js';
 
 export const DEFAULT_JSESSIONID_KEEPALIVE_MINUTES = 15;
 
@@ -135,6 +137,7 @@ export class PortalV4SessionManager {
       const response = await fetch(url, {
         method: 'GET',
         headers,
+        redirect: 'manual',
         signal: controller.signal,
       });
       // Drain body so undici releases the connection cleanly.
@@ -217,6 +220,7 @@ export class PortalV4SessionManager {
           'Cookie': `JSESSIONID=${pre.setJsessionId}`,
         },
         body: signInPayload,
+        redirect: 'manual',
         signal: controller.signal,
       });
 
@@ -240,6 +244,7 @@ export class PortalV4SessionManager {
             'Cookie': `JSESSIONID=${pre.setJsessionId}`,
           },
           body: legacyForm.toString(),
+          redirect: 'manual',
           signal: controller.signal,
         });
       }
@@ -421,7 +426,7 @@ export class PortalV4SessionManager {
     path: string,
     body?: unknown,
   ): Promise<T> {
-    const url = new URL(`${this.baseUrl}${path}`);
+    const url = assertSafeApiPath(path, this.baseUrl, this.portalOrigin);
     const serializedBody = body !== undefined ? JSON.stringify(body) : undefined;
     const startTime = Date.now();
 
@@ -431,12 +436,10 @@ export class PortalV4SessionManager {
     this.logger?.('debug', 'LM API v4 Request', {
       method,
       path,
-      url: url.toString(),
+      url: sanitizeUrlForLogging(url),
       timeout: this.timeout,
       authSource: session.source,
-      body: serializedBody
-        ? (serializedBody.length > 500 ? `${serializedBody.substring(0, 500)}... (truncated)` : body)
-        : undefined,
+      body: body !== undefined ? sanitizeBodyForLogging(body) : undefined,
     });
 
     for (let attempt = 0; ; attempt++) {
@@ -464,8 +467,22 @@ export class PortalV4SessionManager {
           method,
           headers,
           ...(serializedBody !== undefined ? { body: serializedBody } : {}),
+          redirect: 'manual',
           signal: controller.signal,
         });
+
+        if (response.status >= 300 && response.status < 400) {
+          await response.text().catch(() => '');
+          throw new MCPError(
+            `LogicMonitor API v4 returned an unexpected HTTP ${response.status} redirect (blocked to protect portal session credentials).`,
+            ErrorCodes.AUTHENTICATION_FAILED,
+            { status: response.status, path, experimental: true },
+            [
+              'Your portal session (LM_JSESSIONID) may have expired and triggered an SSO/login redirect — refresh LM_JSESSIONID from an active browser session',
+              'Verify LM_COMPANY matches your LogicMonitor portal subdomain',
+            ],
+          );
+        }
 
         const rawText = await response.text();
         let data: PortalV4ResponseBody = {};
@@ -689,6 +706,7 @@ export class PortalV4SessionManager {
             'X-CSRF-Token': csrf.csrfToken,
             'Cookie': `JSESSIONID=${jsessionId}`,
           },
+          redirect: 'manual',
           signal: controller.signal,
         });
         await response.text().catch(() => '');

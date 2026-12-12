@@ -882,20 +882,73 @@ describe('CLI Configuration Parser', () => {
         expect(process.exit).not.toHaveBeenCalled();
       });
 
-      it('should allow a network transport with OAuth configured', () => {
+      it('should allow a network transport with OAuth configured (strong session secret + allowlist)', () => {
         config.transport = 'streamable-http';
         config.oauth = {
           provider: 'github',
           clientId: 'id',
           clientSecret: 'secret',
           callbackUrl: 'http://localhost:3000/auth/callback',
-          sessionSecret: 'session',
+          sessionSecret: 'a-very-strong-session-secret-with-at-least-32-chars',
+          allowedDomains: ['example.com'],
           tokenRefreshEnabled: true,
         };
 
         validateConfig(config);
 
         expect(process.exit).not.toHaveBeenCalled();
+      });
+
+      it('should fail closed when OAUTH_SESSION_SECRET is missing or shorter than 32 chars', () => {
+        config.transport = 'streamable-http';
+        config.oauth = {
+          provider: 'okta',
+          clientId: 'id',
+          clientSecret: 'secret',
+          callbackUrl: 'http://localhost:3000/auth/callback',
+          sessionSecret: 'too-short',
+          tokenRefreshEnabled: true,
+        };
+
+        validateConfig(config);
+
+        expect(process.exit).toHaveBeenCalledWith(1);
+        expect(consoleErrors.some(e => e.includes('OAUTH_SESSION_SECRET'))).toBe(true);
+      });
+
+      it('should fail closed for public OAuth providers (github/google) without an identity allowlist', () => {
+        config.transport = 'streamable-http';
+        config.oauth = {
+          provider: 'github',
+          clientId: 'id',
+          clientSecret: 'secret',
+          callbackUrl: 'http://localhost:3000/auth/callback',
+          sessionSecret: 'a-very-strong-session-secret-with-at-least-32-chars',
+          tokenRefreshEnabled: true,
+        };
+
+        validateConfig(config);
+
+        expect(process.exit).toHaveBeenCalledWith(1);
+        expect(consoleErrors.some(e => e.includes('without an identity allowlist'))).toBe(true);
+      });
+
+      it('should fail closed for Azure OAuth when OAUTH_AZURE_TENANT_ID is not set', () => {
+        delete process.env.OAUTH_AZURE_TENANT_ID;
+        config.transport = 'streamable-http';
+        config.oauth = {
+          provider: 'azure',
+          clientId: 'id',
+          clientSecret: 'secret',
+          callbackUrl: 'http://localhost:3000/auth/callback',
+          sessionSecret: 'a-very-strong-session-secret-with-at-least-32-chars',
+          tokenRefreshEnabled: true,
+        };
+
+        validateConfig(config);
+
+        expect(process.exit).toHaveBeenCalledWith(1);
+        expect(consoleErrors.some(e => e.includes('OAUTH_AZURE_TENANT_ID is required'))).toBe(true);
       });
 
       it('should allow a network transport with explicit unauthenticated opt-in', () => {

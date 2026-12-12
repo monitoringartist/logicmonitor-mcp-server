@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class WebsitesClient extends BaseClient {
   // Websites (Synthetic Monitoring)
@@ -19,7 +19,7 @@ export class WebsitesClient extends BaseClient {
   }
 
   async getWebsite(websiteId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/website/websites/${websiteId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/website/websites/${encodePathSegment(websiteId, 'websiteId')}`, undefined, params);
   }
 
   async createWebsite(website: any) {
@@ -27,11 +27,11 @@ export class WebsitesClient extends BaseClient {
   }
 
   async updateWebsite(websiteId: number, website: any) {
-    return this.request<LMResponse<any>>('PATCH', `/website/websites/${websiteId}`, website);
+    return this.request<LMResponse<any>>('PATCH', `/website/websites/${encodePathSegment(websiteId, 'websiteId')}`, website);
   }
 
   async deleteWebsite(websiteId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/website/websites/${websiteId}`);
+    return this.request<LMResponse<any>>('DELETE', `/website/websites/${encodePathSegment(websiteId, 'websiteId')}`);
   }
 
   async getWebsiteCheckpointData(websiteId: number, checkpointId: number, params?: {
@@ -44,7 +44,7 @@ export class WebsitesClient extends BaseClient {
   }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/website/websites/${websiteId}/checkpoints/${checkpointId}/data`,
+      `/website/websites/${encodePathSegment(websiteId, 'websiteId')}/checkpoints/${encodePathSegment(checkpointId, 'checkpointId')}/data`,
       undefined,
       params,
     );
@@ -57,7 +57,7 @@ export class WebsitesClient extends BaseClient {
   }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/website/websites/${websiteId}/checkpoints/${checkpointId}/graphs/${encodeURIComponent(graphName)}/data`,
+      `/website/websites/${encodePathSegment(websiteId, 'websiteId')}/checkpoints/${encodePathSegment(checkpointId, 'checkpointId')}/graphs/${encodePathSegment(graphName, 'graphName')}/data`,
       undefined,
       params,
     );
@@ -81,7 +81,7 @@ export class WebsitesClient extends BaseClient {
   }
 
   async getWebsiteGroup(groupId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/website/groups/${groupId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/website/groups/${encodePathSegment(groupId, 'groupId')}`, undefined, params);
   }
 
   async createWebsiteGroup(group: any) {
@@ -91,7 +91,7 @@ export class WebsitesClient extends BaseClient {
   async updateWebsiteGroup(groupId: number, group: any, params?: { opType?: string }) {
     return this.request<LMResponse<any>>(
       'PATCH',
-      `/website/groups/${groupId}`,
+      `/website/groups/${encodePathSegment(groupId, 'groupId')}`,
       group,
       this.cleanParams(params || {}),
     );
@@ -100,7 +100,7 @@ export class WebsitesClient extends BaseClient {
   async deleteWebsiteGroup(groupId: number, params?: { deleteChildren?: number }) {
     return this.request<LMResponse<any>>(
       'DELETE',
-      `/website/groups/${groupId}`,
+      `/website/groups/${encodePathSegment(groupId, 'groupId')}`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -115,7 +115,7 @@ export class WebsitesClient extends BaseClient {
   }) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/website/groups/${groupId}/websites`;
+    const path = `/website/groups/${encodePathSegment(groupId, 'groupId')}/websites`;
     if (autoPaginate) {
       return this.paginateAll<any>(path, cleanedParams);
     }
@@ -131,7 +131,7 @@ export class WebsitesClient extends BaseClient {
   }) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/website/groups/${groupId}/sdts`;
+    const path = `/website/groups/${encodePathSegment(groupId, 'groupId')}/sdts`;
     if (autoPaginate) {
       return this.paginateAll<any>(path, cleanedParams);
     }
@@ -147,7 +147,7 @@ export class WebsitesClient extends BaseClient {
   }) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/website/groups/${groupId}/historysdts`;
+    const path = `/website/groups/${encodePathSegment(groupId, 'groupId')}/historysdts`;
     if (autoPaginate) {
       return this.paginateAll<any>(path, cleanedParams);
     }
@@ -158,7 +158,7 @@ export class WebsitesClient extends BaseClient {
   async getWebsiteSDTHistory(websiteId: number, params?: { size?: number; offset?: number; filter?: string; fields?: string; autoPaginate?: boolean }) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/website/websites/${websiteId}/historysdts`;
+    const path = `/website/websites/${encodePathSegment(websiteId, 'websiteId')}/historysdts`;
     if (autoPaginate) return this.paginateAll<any>(path, cleanedParams);
     return this.request<LMListResponse<any>>('GET', path, undefined, cleanedParams);
   }
@@ -166,7 +166,7 @@ export class WebsitesClient extends BaseClient {
   async getWebsiteGraphByName(websiteId: number, graphName: string, params?: { start?: number; end?: number; format?: string }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/website/websites/${websiteId}/graphs/${encodeURIComponent(graphName)}/data`,
+      `/website/websites/${encodePathSegment(websiteId, 'websiteId')}/graphs/${encodePathSegment(graphName, 'graphName')}/data`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -192,7 +192,7 @@ export class WebsitesClient extends BaseClient {
   ) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/website/websites/${websiteId}/alerts`;
+    const path = `/website/websites/${encodePathSegment(websiteId, 'websiteId')}/alerts`;
     if (autoPaginate) return this.paginateAll<any>(path, cleanedParams);
     return this.request<LMListResponse<any>>('GET', path, undefined, cleanedParams);
   }
@@ -203,7 +203,7 @@ export class WebsitesClient extends BaseClient {
   ) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/website/websites/${websiteId}/properties`;
+    const path = `/website/websites/${encodePathSegment(websiteId, 'websiteId')}/properties`;
     if (autoPaginate) return this.paginateAll<any>(path, cleanedParams);
     return this.request<LMListResponse<any>>('GET', path, undefined, cleanedParams);
   }
@@ -214,7 +214,7 @@ export class WebsitesClient extends BaseClient {
   ) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/website/websites/${websiteId}/sdts`;
+    const path = `/website/websites/${encodePathSegment(websiteId, 'websiteId')}/sdts`;
     if (autoPaginate) return this.paginateAll<any>(path, cleanedParams);
     return this.request<LMListResponse<any>>('GET', path, undefined, cleanedParams);
   }

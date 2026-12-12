@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class AuditClient extends BaseClient {
   // Audit Logs
@@ -22,6 +22,6 @@ export class AuditClient extends BaseClient {
     fields?: string;
   }) {
     const cleanedParams = this.cleanParams(params || {});
-    return this.request<LMResponse<any>>('GET', `/setting/accesslogs/${auditLogId}`, undefined, cleanedParams);
+    return this.request<LMResponse<any>>('GET', `/setting/accesslogs/${encodePathSegment(auditLogId, 'auditLogId')}`, undefined, cleanedParams);
   }
 }

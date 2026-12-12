@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class SdtClient extends BaseClient {
   // SDT history
@@ -8,7 +8,7 @@ export class SdtClient extends BaseClient {
   ) {
     return this.request<LMListResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/historysdts`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/historysdts`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -21,7 +21,7 @@ export class SdtClient extends BaseClient {
   ) {
     return this.request<LMListResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/historysdts`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/historysdts`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -35,7 +35,7 @@ export class SdtClient extends BaseClient {
   ) {
     return this.request<LMListResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/instances/${instanceId}/historysdts`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/instances/${encodePathSegment(instanceId, 'instanceId')}/historysdts`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -59,7 +59,7 @@ export class SdtClient extends BaseClient {
   }
 
   async getSDT(sdtId: string, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/sdt/sdts/${sdtId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/sdt/sdts/${encodePathSegment(sdtId, 'sdtId')}`, undefined, params);
   }
 
   async createDeviceSDT(sdt: any) {
@@ -71,10 +71,10 @@ export class SdtClient extends BaseClient {
   }
 
   async updateSDT(sdtId: string, sdt: any) {
-    return this.request<LMResponse<any>>('PATCH', `/sdt/sdts/${sdtId}`, sdt);
+    return this.request<LMResponse<any>>('PATCH', `/sdt/sdts/${encodePathSegment(sdtId, 'sdtId')}`, sdt);
   }
 
   async deleteSDT(sdtId: string) {
-    return this.request<LMResponse<any>>('DELETE', `/sdt/sdts/${sdtId}`);
+    return this.request<LMResponse<any>>('DELETE', `/sdt/sdts/${encodePathSegment(sdtId, 'sdtId')}`);
   }
 }

@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class EventsourcesClient extends BaseClient {
   // EventSources
@@ -19,7 +19,7 @@ export class EventsourcesClient extends BaseClient {
   }
 
   async getEventSource(eventSourceId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/eventsources/${eventSourceId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/setting/eventsources/${encodePathSegment(eventSourceId, 'eventSourceId')}`, undefined, params);
   }
 
   async createEventSource(eventSource: any) {
@@ -27,11 +27,11 @@ export class EventsourcesClient extends BaseClient {
   }
 
   async updateEventSource(eventSourceId: number, eventSource: any) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/eventsources/${eventSourceId}`, eventSource);
+    return this.request<LMResponse<any>>('PATCH', `/setting/eventsources/${encodePathSegment(eventSourceId, 'eventSourceId')}`, eventSource);
   }
 
   async deleteEventSource(eventSourceId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/eventsources/${eventSourceId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/eventsources/${encodePathSegment(eventSourceId, 'eventSourceId')}`);
   }
 
   async importEventSource(content: string, format: 'json' | 'xml', params?: {

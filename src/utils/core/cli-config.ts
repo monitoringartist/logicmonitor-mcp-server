@@ -87,10 +87,45 @@ export interface OAuthConfig {
   // OAuth options
   scope?: string;
   sessionSecret: string;
-  
+
+  // Identity allowlists & DCR restrictions
+  allowedEmails?: string[];
+  allowedDomains?: string[];
+  allowedUsers?: string[];
+  allowAnyUser?: boolean;
+  allowedRedirectHosts?: string[];
+
   // Token refresh settings
   tokenRefreshEnabled: boolean;
   tokenRefreshBuffer?: number; // Minutes before expiry to refresh
+}
+
+export const MIN_SESSION_SECRET_LENGTH = 32;
+
+/**
+ * Parse a `host:port` (or IPv6 `[host]:port`) address string safely.
+ */
+export function parseServerAddress(address: string): { host: string; port: number } {
+  const trimmed = (address || '').trim();
+  if (!trimmed) {
+    return { host: 'localhost', port: 3000 };
+  }
+  if (trimmed.startsWith('[')) {
+    const endBracket = trimmed.indexOf(']');
+    if (endBracket !== -1) {
+      const host = trimmed.slice(1, endBracket) || '::1';
+      const rest = trimmed.slice(endBracket + 1);
+      const port = rest.startsWith(':') ? parseInt(rest.slice(1), 10) : 3000;
+      return { host, port: Number.isFinite(port) && port >= 0 ? port : 3000 };
+    }
+  }
+  const lastColon = trimmed.lastIndexOf(':');
+  if (lastColon === -1) {
+    return { host: trimmed, port: 3000 };
+  }
+  const host = trimmed.slice(0, lastColon) || 'localhost';
+  const port = parseInt(trimmed.slice(lastColon + 1), 10);
+  return { host, port: Number.isFinite(port) && port >= 0 ? port : 3000 };
 }
 
 /**
@@ -238,11 +273,22 @@ function parseOAuthConfig(address: string): OAuthConfig | undefined {
   }
 
   // Parse host and port from address for default callback URL
-  const addressParts = address.split(':');
-  const host = addressParts[0] || 'localhost';
-  const port = addressParts[1] || '3000';
-  const callbackUrl = process.env.OAUTH_CALLBACK_URL || `http://${host}:${port}/auth/callback`;
-  
+  const { host, port } = parseServerAddress(address);
+  const formattedHost = host.includes(':') ? `[${host}]` : host;
+  const callbackUrl = process.env.OAUTH_CALLBACK_URL || `http://${formattedHost}:${port}/auth/callback`;
+
+  const parseCsv = (raw: string | undefined): string[] | undefined => {
+    if (!raw) return undefined;
+    const items = raw.split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
+    return items.length > 0 ? items : undefined;
+  };
+
+  const allowedEmails = parseCsv(process.env.OAUTH_ALLOWED_EMAILS);
+  const allowedDomains = parseCsv(process.env.OAUTH_ALLOWED_DOMAINS)?.map(d => d.replace(/^@/, ''));
+  const allowedUsers = parseCsv(process.env.OAUTH_ALLOWED_USERS);
+  const allowAnyUser = process.env.OAUTH_ALLOW_ANY_USER === 'true';
+  const allowedRedirectHosts = parseCsv(process.env.OAUTH_ALLOWED_REDIRECT_HOSTS);
+
   const config: OAuthConfig = {
     provider,
     clientId,
@@ -250,6 +296,11 @@ function parseOAuthConfig(address: string): OAuthConfig | undefined {
     callbackUrl,
     sessionSecret,
     scope: process.env.OAUTH_SCOPE,
+    ...(allowedEmails ? { allowedEmails } : {}),
+    ...(allowedDomains ? { allowedDomains } : {}),
+    ...(allowedUsers ? { allowedUsers } : {}),
+    ...(allowAnyUser ? { allowAnyUser } : {}),
+    ...(allowedRedirectHosts ? { allowedRedirectHosts } : {}),
     tokenRefreshEnabled: process.env.OAUTH_TOKEN_REFRESH !== 'false',
     tokenRefreshBuffer: process.env.OAUTH_TOKEN_REFRESH_BUFFER 
       ? parseInt(process.env.OAUTH_TOKEN_REFRESH_BUFFER, 10) 
@@ -366,6 +417,49 @@ export function validateConfig(config: ServerConfig): void {
       console.error('     export LM_PASSWORD=your-local-password');
       console.error('');
       console.error('   Or disable experimental tools (MCP_ENABLE_EXPERIMENTAL_TOOLS=false).');
+      process.exit(1);
+    }
+  }
+
+  // Validate OAuth security settings when OAuth is configured.
+  if (config.oauth) {
+    if (!config.oauth.sessionSecret || config.oauth.sessionSecret.length < MIN_SESSION_SECRET_LENGTH) {
+      console.error(`❌ Error: OAUTH_SESSION_SECRET (or SESSION_SECRET) is required and must be at least ${MIN_SESSION_SECRET_LENGTH} characters when OAuth is enabled`);
+      console.error('   Generate one with: openssl rand -hex 32');
+      process.exit(1);
+    }
+
+    const azureTenant = process.env.OAUTH_AZURE_TENANT_ID?.trim();
+    if (config.oauth.provider === 'azure' && !azureTenant) {
+      console.error('❌ Error: OAUTH_AZURE_TENANT_ID is required when OAUTH_PROVIDER=azure');
+      console.error('   Set OAUTH_AZURE_TENANT_ID to your Azure AD tenant ID (avoid "common" unless you restrict users via OAUTH_ALLOWED_DOMAINS / OAUTH_ALLOWED_EMAILS).');
+      process.exit(1);
+    }
+
+    const isPublicMultiTenantIdp =
+      config.oauth.provider === 'github' ||
+      config.oauth.provider === 'google' ||
+      (config.oauth.provider === 'azure' && azureTenant?.toLowerCase() === 'common');
+
+    const hasIdentityAllowlist = Boolean(
+      (config.oauth.allowedEmails && config.oauth.allowedEmails.length > 0) ||
+      (config.oauth.allowedDomains && config.oauth.allowedDomains.length > 0) ||
+      (config.oauth.allowedUsers && config.oauth.allowedUsers.length > 0),
+    );
+
+    if (isPublicMultiTenantIdp && !hasIdentityAllowlist && !config.oauth.allowAnyUser) {
+      console.error(`❌ Error: refusing to start with public OAuth provider "${config.oauth.provider}" without an identity allowlist`);
+      console.error('');
+      console.error('   Without an allowlist, any user with an account on this provider can sign in');
+      console.error('   and access your LogicMonitor portal using this server\'s LM_BEARER_TOKEN.');
+      console.error('');
+      console.error('   Configure at least one allowlist variable:');
+      console.error('     export OAUTH_ALLOWED_DOMAINS=example.com');
+      console.error('     export OAUTH_ALLOWED_EMAILS=alice@example.com,bob@example.com');
+      console.error('     export OAUTH_ALLOWED_USERS=octocat');
+      console.error('');
+      console.error('   Or explicitly opt in (development/testing only):');
+      console.error('     export OAUTH_ALLOW_ANY_USER=true');
       process.exit(1);
     }
   }

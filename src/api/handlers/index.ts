@@ -294,7 +294,9 @@ export class LogicMonitorHandlers {
       }
     }
 
-    const handler = TOOL_REGISTRY[toolName];
+    const handler = Object.prototype.hasOwnProperty.call(TOOL_REGISTRY, toolName)
+      ? TOOL_REGISTRY[toolName]
+      : undefined;
     if (!handler) {
       throw new MCPError(
         `Unknown tool: ${toolName}`,

@@ -162,12 +162,23 @@ describe('registerOAuthRoutes', () => {
     });
     expect(res.status).toBe(400);
 
-    // Valid registration
+    // Invalid redirect_uri schemes and non-loopback http
+    for (const badUri of ['javascript:alert(1)', 'data:text/html,hi', 'http://evil.example/cb', 'https://client.example/cb#frag', 'https://user:pass@client.example/cb']) {
+      res = await fetch(`${baseUrl}/oauth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ redirect_uris: [badUri] }),
+      });
+      expect(res.status).toBe(400);
+      expect((await res.json() as any).error).toBe('invalid_redirect_uri');
+    }
+
+    // Valid registration (loopback http and https)
     res = await fetch(`${baseUrl}/oauth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        redirect_uris: ['http://127.0.0.1:9999/cb'],
+        redirect_uris: ['http://127.0.0.1:9999/cb', 'https://client.example/cb'],
         client_name: 'Test MCP Client',
         scope: 'mcp:tools lm:read',
       }),
@@ -176,7 +187,7 @@ describe('registerOAuthRoutes', () => {
     const body = await res.json() as any;
     expect(body.client_id).toBeTruthy();
     expect(body.client_name).toBe('Test MCP Client');
-    expect(body.redirect_uris).toEqual(['http://127.0.0.1:9999/cb']);
+    expect(body.redirect_uris).toEqual(['http://127.0.0.1:9999/cb', 'https://client.example/cb']);
   });
 
   it('validates /oauth/authorize parameters and starts PKCE transaction', async () => {
@@ -261,14 +272,14 @@ describe('registerOAuthRoutes', () => {
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('/');
 
-    // 3. Valid pending transaction -> issues code and redirects to client redirect_uri
+    // 3. Valid pending transaction -> redirects to explicit consent screen (never silently issues code)
     const verifier = 'callback-pkce-verifier-1234567890abcdef';
     storePendingAuthorization('valid-tx-1', {
       clientId: 'client-cb',
       redirectUri: 'http://127.0.0.1:9999/cb',
       codeChallenge: pkceChallenge(verifier),
       codeChallengeMethod: 'S256',
-      scope: 'mcp:tools',
+      scope: 'mcp:tools lm:read',
       resources: [baseUrl],
       state: 'st-99',
       createdAt: Date.now(),
@@ -278,10 +289,74 @@ describe('registerOAuthRoutes', () => {
       redirect: 'manual',
     });
     expect(res.status).toBe(302);
-    const loc = new URL(res.headers.get('location')!);
+    expect(res.headers.get('location')).toBe('/oauth/consent');
+    const consentSetCookie = res.headers.get('set-cookie') || '';
+    const consentCookieMatch = consentSetCookie.match(/mcp_oauth_consent=([^;]+)/);
+    expect(consentCookieMatch).toBeTruthy();
+    const consentCookie = `mcp_oauth_consent=${consentCookieMatch![1]}`;
+
+    // 4. GET /oauth/consent renders consent form with CSRF nonce and clickjacking headers
+    const consentPageRes = await fetch(`${baseUrl}/oauth/consent`, {
+      headers: { Cookie: consentCookie },
+    });
+    expect(consentPageRes.status).toBe(200);
+    expect(consentPageRes.headers.get('x-frame-options')).toBe('DENY');
+    expect(consentPageRes.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    const consentHtml = await consentPageRes.text();
+    expect(consentHtml).toContain('http://127.0.0.1:9999');
+    expect(consentHtml).toContain('lm:read');
+    const nonceMatch = consentHtml.match(/name="csrf_nonce" value="([^"]+)"/);
+    expect(nonceMatch).toBeTruthy();
+
+    // 5. POST /oauth/consent with bad CSRF nonce -> 403
+    const badCsrfRes = await fetch(`${baseUrl}/oauth/consent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: consentCookie },
+      body: new URLSearchParams({ csrf_nonce: 'wrong-nonce', decision: 'approve' }),
+      redirect: 'manual',
+    });
+    expect(badCsrfRes.status).toBe(403);
+
+    // 6. POST /oauth/consent with valid CSRF nonce and decision=approve -> issues code
+    const approveRes = await fetch(`${baseUrl}/oauth/consent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: consentCookie },
+      body: new URLSearchParams({ csrf_nonce: nonceMatch![1], decision: 'approve' }),
+      redirect: 'manual',
+    });
+    expect(approveRes.status).toBe(302);
+    const loc = new URL(approveRes.headers.get('location')!);
     expect(loc.origin + loc.pathname).toBe('http://127.0.0.1:9999/cb');
     expect(loc.searchParams.get('state')).toBe('st-99');
     expect(loc.searchParams.get('code')).toBeTruthy();
+
+    // 7. POST /oauth/consent with decision=deny -> redirects with error=access_denied
+    storePendingAuthorization('valid-tx-deny', {
+      clientId: 'client-cb',
+      redirectUri: 'http://127.0.0.1:9999/cb',
+      codeChallenge: pkceChallenge(verifier),
+      codeChallengeMethod: 'S256',
+      scope: 'mcp:tools',
+      state: 'st-deny',
+      createdAt: Date.now(),
+    });
+    const cbDeny = await fetch(`${baseUrl}/auth/callback`, {
+      headers: { Cookie: 'mcp_oauth_tx=valid-tx-deny' },
+      redirect: 'manual',
+    });
+    const denyCookie = `mcp_oauth_consent=${(cbDeny.headers.get('set-cookie') || '').match(/mcp_oauth_consent=([^;]+)/)![1]}`;
+    const denyPage = await (await fetch(`${baseUrl}/oauth/consent`, { headers: { Cookie: denyCookie } })).text();
+    const denyNonce = denyPage.match(/name="csrf_nonce" value="([^"]+)"/)![1];
+    const denyRes = await fetch(`${baseUrl}/oauth/consent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: denyCookie },
+      body: new URLSearchParams({ csrf_nonce: denyNonce, decision: 'deny' }),
+      redirect: 'manual',
+    });
+    expect(denyRes.status).toBe(302);
+    const denyLoc = new URL(denyRes.headers.get('location')!);
+    expect(denyLoc.searchParams.get('error')).toBe('access_denied');
+    expect(denyLoc.searchParams.get('state')).toBe('st-deny');
   });
 
   it('handles /oauth/token for authorization_code, refresh_token, and error cases', async () => {
@@ -397,8 +472,13 @@ describe('registerOAuthRoutes', () => {
     expect(res.status).toBe(400);
     expect((await res.json() as any).error).toBe('invalid_request');
 
-    // refresh_token invalid
+    // refresh_token missing client_id -> invalid_request (strict client binding)
     res = await postToken({ grant_type: 'refresh_token', refresh_token: 'bad-rt' });
+    expect(res.status).toBe(400);
+    expect((await res.json() as any).error).toBe('invalid_request');
+
+    // refresh_token invalid
+    res = await postToken({ grant_type: 'refresh_token', refresh_token: 'bad-rt', client_id: 'client-tok' });
     expect(res.status).toBe(400);
     expect((await res.json() as any).error).toBe('invalid_grant');
 
@@ -419,11 +499,11 @@ describe('registerOAuthRoutes', () => {
       resources: [`${baseUrl}/mcp`],
       user: { id: 'u1', username: 'alice' },
     });
-    res = await postToken({ grant_type: 'refresh_token', refresh_token: rtRes, resource: baseUrl });
+    res = await postToken({ grant_type: 'refresh_token', refresh_token: rtRes, client_id: 'client-a', resource: baseUrl });
     expect(res.status).toBe(400);
     expect((await res.json() as any).error).toBe('invalid_target');
 
-    // Valid refresh_token rotation
+    // Valid refresh_token rotation + replay family revocation
     res = await postToken({
       grant_type: 'refresh_token',
       refresh_token: tokenBody.refresh_token,
@@ -435,5 +515,24 @@ describe('registerOAuthRoutes', () => {
     expect(refreshed.access_token).toBeTruthy();
     expect(refreshed.refresh_token).toBeTruthy();
     expect(refreshed.refresh_token).not.toBe(tokenBody.refresh_token);
+
+    // Replaying the already-rotated refresh_token must fail AND revoke the newly issued token in the family
+    const replayRes = await postToken({
+      grant_type: 'refresh_token',
+      refresh_token: tokenBody.refresh_token,
+      client_id: 'client-tok',
+      resource: baseUrl,
+    });
+    expect(replayRes.status).toBe(400);
+    expect((await replayRes.json() as any).error).toBe('invalid_grant');
+
+    const revokedDescendantRes = await postToken({
+      grant_type: 'refresh_token',
+      refresh_token: refreshed.refresh_token,
+      client_id: 'client-tok',
+      resource: baseUrl,
+    });
+    expect(revokedDescendantRes.status).toBe(400);
+    expect((await revokedDescendantRes.json() as any).error).toBe('invalid_grant');
   });
 });

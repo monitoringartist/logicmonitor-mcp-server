@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class DatasourcesClient extends BaseClient {
   // DataSources
@@ -19,7 +19,7 @@ export class DatasourcesClient extends BaseClient {
   }
 
   async getDataSource(dataSourceId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/datasources/${dataSourceId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/setting/datasources/${encodePathSegment(dataSourceId, 'dataSourceId')}`, undefined, params);
   }
 
   async createDataSource(dataSource: any, params?: { createGraph?: boolean }) {
@@ -33,14 +33,14 @@ export class DatasourcesClient extends BaseClient {
   ) {
     return this.request<LMResponse<any>>(
       'PATCH',
-      `/setting/datasources/${dataSourceId}`,
+      `/setting/datasources/${encodePathSegment(dataSourceId, 'dataSourceId')}`,
       dataSource,
       this.cleanParams(params || {}),
     );
   }
 
   async deleteDataSource(dataSourceId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/datasources/${dataSourceId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/datasources/${encodePathSegment(dataSourceId, 'dataSourceId')}`);
   }
 
   async importDataSource(content: string, format: 'json' | 'xml', params?: {
@@ -69,7 +69,7 @@ export class DatasourcesClient extends BaseClient {
   ) {
     return this.request<LMListResponse<any>>(
       'GET',
-      `/setting/datasources/${dataSourceId}/ographs`,
+      `/setting/datasources/${encodePathSegment(dataSourceId, 'dataSourceId')}/ographs`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -78,7 +78,7 @@ export class DatasourcesClient extends BaseClient {
   async getDataSourceOverviewGraph(dataSourceId: number, overviewGraphId: number) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/setting/datasources/${dataSourceId}/ographs/${overviewGraphId}`,
+      `/setting/datasources/${encodePathSegment(dataSourceId, 'dataSourceId')}/ographs/${encodePathSegment(overviewGraphId, 'overviewGraphId')}`,
     );
   }
 
@@ -88,7 +88,7 @@ export class DatasourcesClient extends BaseClient {
   ) {
     return this.request<LMListResponse<any>>(
       'GET',
-      `/setting/datasources/${dataSourceId}/devices`,
+      `/setting/datasources/${encodePathSegment(dataSourceId, 'dataSourceId')}/devices`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -100,7 +100,7 @@ export class DatasourcesClient extends BaseClient {
   ) {
     return this.request<LMListResponse<any>>(
       'GET',
-      `/setting/datasources/${dataSourceId}/updatereasons`,
+      `/setting/datasources/${encodePathSegment(dataSourceId, 'dataSourceId')}/updatereasons`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -118,16 +118,16 @@ export class DatasourcesClient extends BaseClient {
     const cleanedParams = this.cleanParams(otherParams);
 
     if (autoPaginate) {
-      return this.paginateAll<any>(`/device/devices/${deviceId}/devicedatasources`, cleanedParams);
+      return this.paginateAll<any>(`/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources`, cleanedParams);
     }
-    return this.request<LMListResponse<any>>('GET', `/device/devices/${deviceId}/devicedatasources`, undefined, cleanedParams);
+    return this.request<LMListResponse<any>>('GET', `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources`, undefined, cleanedParams);
   }
 
   async getDeviceDataSource(deviceId: number, deviceDataSourceId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}`, undefined, params);
   }
 
   async updateDeviceDataSource(deviceId: number, deviceDataSourceId: number, data: any) {
-    return this.request<LMResponse<any>>('PATCH', `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}`, data);
+    return this.request<LMResponse<any>>('PATCH', `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}`, data);
   }
 }

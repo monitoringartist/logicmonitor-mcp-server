@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class EscalationClient extends BaseClient {
   // Escalation Chains
@@ -19,7 +19,7 @@ export class EscalationClient extends BaseClient {
   }
 
   async getEscalationChain(chainId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/alert/chains/${chainId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/setting/alert/chains/${encodePathSegment(chainId, 'chainId')}`, undefined, params);
   }
 
   async createEscalationChain(chain: any) {
@@ -27,11 +27,11 @@ export class EscalationClient extends BaseClient {
   }
 
   async updateEscalationChain(chainId: number, chain: any) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/alert/chains/${chainId}`, chain);
+    return this.request<LMResponse<any>>('PATCH', `/setting/alert/chains/${encodePathSegment(chainId, 'chainId')}`, chain);
   }
 
   async deleteEscalationChain(chainId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/alert/chains/${chainId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/alert/chains/${encodePathSegment(chainId, 'chainId')}`);
   }
 
   // Recipient Groups
@@ -56,7 +56,7 @@ export class EscalationClient extends BaseClient {
   }
 
   async getRecipientGroup(groupId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/recipientgroups/${groupId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/setting/recipientgroups/${encodePathSegment(groupId, 'groupId')}`, undefined, params);
   }
 
   async createRecipientGroup(group: any) {
@@ -64,10 +64,10 @@ export class EscalationClient extends BaseClient {
   }
 
   async updateRecipientGroup(groupId: number, group: any) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/recipientgroups/${groupId}`, group);
+    return this.request<LMResponse<any>>('PATCH', `/setting/recipientgroups/${encodePathSegment(groupId, 'groupId')}`, group);
   }
 
   async deleteRecipientGroup(groupId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/recipientgroups/${groupId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/recipientgroups/${encodePathSegment(groupId, 'groupId')}`);
   }
 }

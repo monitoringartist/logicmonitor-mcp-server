@@ -152,16 +152,64 @@ describe('HTTP server security & app factory', () => {
 
       const { server, baseUrl } = await startServer(ctx.app);
       try {
-        // Healthz + Health + Home + Status
+        // Healthz + Health (minimal when unauthenticated, detailed when authenticated) + Home + Status
         const hz = await fetch(`${baseUrl}/healthz`);
         expect(hz.status).toBe(200);
+        expect(hz.headers.get('x-content-type-options')).toBe('nosniff');
+        expect(hz.headers.get('x-frame-options')).toBe('DENY');
+        expect(hz.headers.get('referrer-policy')).toBe('no-referrer');
         expect(await hz.text()).toBe('ok');
 
-        const health = await fetch(`${baseUrl}/health`);
-        expect(health.status).toBe(200);
-        const healthBody = await health.json() as any;
+        const unauthHealth = await fetch(`${baseUrl}/health`);
+        expect(unauthHealth.status).toBe(200);
+        const unauthHealthBody = await unauthHealth.json() as any;
+        expect(unauthHealthBody.status).toBe('healthy');
+        expect(unauthHealthBody.memory).toBeUndefined();
+        expect(unauthHealthBody.connections).toBeUndefined();
+        expect(unauthHealthBody.version).toBeUndefined();
+
+        const authHealth = await fetch(`${baseUrl}/health`, {
+          headers: { Authorization: 'Bearer secret-mcp-token-123' },
+        });
+        expect(authHealth.status).toBe(200);
+        const healthBody = await authHealth.json() as any;
         expect(healthBody.status).toBe('healthy');
         expect(healthBody.transport.stateless).toBe(true);
+        expect(healthBody.memory).toBeDefined();
+
+        // Disallowed Origin on /mcp -> 403 Forbidden (not 500)
+        const evilOrigin = await fetch(`${baseUrl}/mcp`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Origin': 'https://evil.example',
+            'Authorization': 'Bearer secret-mcp-token-123',
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+        });
+        expect(evilOrigin.status).toBe(403);
+        expect((await evilOrigin.json() as any).error).toBe('origin_not_allowed');
+
+        // Disallowed Host header (DNS rebinding) -> 403 Forbidden
+        const evilHostStatus = await new Promise<number>((resolve, reject) => {
+          const parsed = new URL(baseUrl);
+          const req = http.request(
+            {
+              hostname: parsed.hostname,
+              port: Number(parsed.port),
+              path: '/healthz',
+              method: 'GET',
+              headers: { Host: 'rebind.attacker.example:3000' },
+            },
+            (res) => {
+              res.resume();
+              resolve(res.statusCode || 0);
+            },
+          );
+          req.on('error', reject);
+          req.end();
+        });
+        expect(evilHostStatus).toBe(403);
 
         const status = await fetch(`${baseUrl}/status`);
         expect(status.status).toBe(200);

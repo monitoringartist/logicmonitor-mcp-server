@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class LogsourcesClient extends BaseClient {
   // LogSources
@@ -19,7 +19,7 @@ export class LogsourcesClient extends BaseClient {
   }
 
   async getLogSource(logSourceId: number, params?: { format?: string; fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/logsources/${logSourceId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('GET', `/setting/logsources/${encodePathSegment(logSourceId, 'logSourceId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async createLogSource(logSource: any) {
@@ -29,14 +29,14 @@ export class LogsourcesClient extends BaseClient {
   async updateLogSource(logSourceId: number, logSource: any, params?: { reason?: string }) {
     return this.request<LMResponse<any>>(
       'PATCH',
-      `/setting/logsources/${logSourceId}`,
+      `/setting/logsources/${encodePathSegment(logSourceId, 'logSourceId')}`,
       logSource,
       this.cleanParams(params || {}),
     );
   }
 
   async deleteLogSource(logSourceId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/logsources/${logSourceId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/logsources/${encodePathSegment(logSourceId, 'logSourceId')}`);
   }
 
   async importLogSource(content: string, params?: { handleConflict?: string; fieldsToPreserve?: string }) {
@@ -61,7 +61,7 @@ export class LogsourcesClient extends BaseClient {
   }
 
   async getLogAlertGroup(pipelineId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/logpipelines/${pipelineId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('GET', `/logpipelines/${encodePathSegment(pipelineId, 'pipelineId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async createLogAlertGroup(group: any) {
@@ -69,11 +69,11 @@ export class LogsourcesClient extends BaseClient {
   }
 
   async updateLogAlertGroup(pipelineId: number, group: any) {
-    return this.request<LMResponse<any>>('PATCH', `/logpipelines/${pipelineId}`, group);
+    return this.request<LMResponse<any>>('PATCH', `/logpipelines/${encodePathSegment(pipelineId, 'pipelineId')}`, group);
   }
 
   async deleteLogAlertGroup(pipelineId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/logpipelines/${pipelineId}`);
+    return this.request<LMResponse<any>>('DELETE', `/logpipelines/${encodePathSegment(pipelineId, 'pipelineId')}`);
   }
 
   async listLogAlerts(params?: { size?: number; offset?: number; filter?: string; fields?: string; autoPaginate?: boolean }) {
@@ -84,7 +84,7 @@ export class LogsourcesClient extends BaseClient {
   }
 
   async getLogAlert(processorId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/logpipelines/processors/${processorId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('GET', `/logpipelines/processors/${encodePathSegment(processorId, 'processorId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async createLogAlert(processor: any) {
@@ -92,15 +92,15 @@ export class LogsourcesClient extends BaseClient {
   }
 
   async updateLogAlert(processorId: number, processor: any) {
-    return this.request<LMResponse<any>>('PATCH', `/logpipelines/processors/${processorId}`, processor);
+    return this.request<LMResponse<any>>('PATCH', `/logpipelines/processors/${encodePathSegment(processorId, 'processorId')}`, processor);
   }
 
   async deleteLogAlert(processorId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/logpipelines/processors/${processorId}`);
+    return this.request<LMResponse<any>>('DELETE', `/logpipelines/processors/${encodePathSegment(processorId, 'processorId')}`);
   }
 
   async setLogAlertStatus(processorId: number, action: string, body?: any) {
-    return this.request<LMResponse<any>>('PUT', `/logpipelines/processors/${processorId}/${encodeURIComponent(action)}`, body || {});
+    return this.request<LMResponse<any>>('PUT', `/logpipelines/processors/${encodePathSegment(processorId, 'processorId')}/${encodePathSegment(action, 'action')}`, body || {});
   }
 
   // Log Query Groups
@@ -112,7 +112,7 @@ export class LogsourcesClient extends BaseClient {
   }
 
   async getLogQueryGroup(groupId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/log/logquerygroups/${groupId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('GET', `/log/logquerygroups/${encodePathSegment(groupId, 'groupId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async createLogQueryGroup(group: any) {
@@ -120,27 +120,27 @@ export class LogsourcesClient extends BaseClient {
   }
 
   async updateLogQueryGroup(groupId: number, group: any) {
-    return this.request<LMResponse<any>>('PATCH', `/log/logquerygroups/${groupId}`, group);
+    return this.request<LMResponse<any>>('PATCH', `/log/logquerygroups/${encodePathSegment(groupId, 'groupId')}`, group);
   }
 
   async deleteLogQueryGroup(groupId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/log/logquerygroups/${groupId}`);
+    return this.request<LMResponse<any>>('DELETE', `/log/logquerygroups/${encodePathSegment(groupId, 'groupId')}`);
   }
 
   async listLogQueryGroupQueries(groupId: number, params?: { size?: number; offset?: number; filter?: string; fields?: string; autoPaginate?: boolean }) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/log/logquerygroups/${groupId}/logqueries`;
+    const path = `/log/logquerygroups/${encodePathSegment(groupId, 'groupId')}/logqueries`;
     if (autoPaginate) return this.paginateAll<any>(path, cleanedParams);
     return this.request<LMListResponse<any>>('GET', path, undefined, cleanedParams);
   }
 
   async listLogQueryGroupsByType(groupType: string, params?: { allGroups?: boolean; size?: number; offset?: number; filter?: string; fields?: string }) {
-    return this.request<LMListResponse<any>>('GET', `/log/logquerygroups/grouptype/${encodeURIComponent(groupType)}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMListResponse<any>>('GET', `/log/logquerygroups/grouptype/${encodePathSegment(groupType, 'groupType')}`, undefined, this.cleanParams(params || {}));
   }
 
   async moveLogQueries(groupId: number, body: any) {
-    return this.request<LMResponse<any>>('POST', `/log/logquerygroups/${groupId}/move`, body);
+    return this.request<LMResponse<any>>('POST', `/log/logquerygroups/${encodePathSegment(groupId, 'groupId')}/move`, body);
   }
 
   // Log Partitions
@@ -152,7 +152,7 @@ export class LogsourcesClient extends BaseClient {
   }
 
   async getLogPartition(partitionId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/log/partitions/${partitionId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('GET', `/log/partitions/${encodePathSegment(partitionId, 'partitionId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async createLogPartition(partition: any) {
@@ -160,11 +160,11 @@ export class LogsourcesClient extends BaseClient {
   }
 
   async updateLogPartition(partitionId: number, partition: any) {
-    return this.request<LMResponse<any>>('PATCH', `/log/partitions/${partitionId}`, partition);
+    return this.request<LMResponse<any>>('PATCH', `/log/partitions/${encodePathSegment(partitionId, 'partitionId')}`, partition);
   }
 
   async deleteLogPartition(partitionId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/log/partitions/${partitionId}`);
+    return this.request<LMResponse<any>>('DELETE', `/log/partitions/${encodePathSegment(partitionId, 'partitionId')}`);
   }
 
   async getLogPartitionRetentions(params?: { fields?: string }) {
@@ -172,7 +172,7 @@ export class LogsourcesClient extends BaseClient {
   }
 
   async logPartitionAction(partitionId: number, action: string, body?: any) {
-    return this.request<LMResponse<any>>('POST', `/log/partitions/${partitionId}/${encodeURIComponent(action)}`, body || {});
+    return this.request<LMResponse<any>>('POST', `/log/partitions/${encodePathSegment(partitionId, 'partitionId')}/${encodePathSegment(action, 'action')}`, body || {});
   }
 
   // Tracked Query Groups
@@ -184,7 +184,7 @@ export class LogsourcesClient extends BaseClient {
   }
 
   async getTrackedQueryGroup(groupId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/trackedquerygroups/${groupId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('GET', `/trackedquerygroups/${encodePathSegment(groupId, 'groupId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async createTrackedQueryGroup(group: any) {
@@ -192,11 +192,11 @@ export class LogsourcesClient extends BaseClient {
   }
 
   async updateTrackedQueryGroup(groupId: number, group: any) {
-    return this.request<LMResponse<any>>('PATCH', `/trackedquerygroups/${groupId}`, group);
+    return this.request<LMResponse<any>>('PATCH', `/trackedquerygroups/${encodePathSegment(groupId, 'groupId')}`, group);
   }
 
   async deleteTrackedQueryGroup(groupId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/trackedquerygroups/${groupId}`);
+    return this.request<LMResponse<any>>('DELETE', `/trackedquerygroups/${encodePathSegment(groupId, 'groupId')}`);
   }
 
   // Log Query Groups import
@@ -215,11 +215,11 @@ export class LogsourcesClient extends BaseClient {
   }
 
   async pollLogSearch(queryId: string) {
-    return this.request<LMResponse<any>>('POST', `/log/search/${encodeURIComponent(queryId)}`);
+    return this.request<LMResponse<any>>('POST', `/log/search/${encodePathSegment(queryId, 'queryId')}`);
   }
 
   async stopLogSearch(queryId: string) {
-    return this.request<LMResponse<any>>('DELETE', `/log/search/${encodeURIComponent(queryId)}`);
+    return this.request<LMResponse<any>>('DELETE', `/log/search/${encodePathSegment(queryId, 'queryId')}`);
   }
 
   // Log Alert Groups export/import
@@ -240,7 +240,7 @@ export class LogsourcesClient extends BaseClient {
   }
 
   async getTrackedQuery(queryId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/tracked/log/${queryId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('GET', `/tracked/log/${encodePathSegment(queryId, 'queryId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async createTrackedQuery(query: any) {
@@ -248,10 +248,10 @@ export class LogsourcesClient extends BaseClient {
   }
 
   async updateTrackedQuery(queryId: number, query: any) {
-    return this.request<LMResponse<any>>('PUT', `/tracked/log/${queryId}`, query);
+    return this.request<LMResponse<any>>('PUT', `/tracked/log/${encodePathSegment(queryId, 'queryId')}`, query);
   }
 
   async deleteTrackedQuery(queryId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/tracked/log/${queryId}`);
+    return this.request<LMResponse<any>>('DELETE', `/tracked/log/${encodePathSegment(queryId, 'queryId')}`);
   }
 }

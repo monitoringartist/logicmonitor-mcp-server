@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class PropertyRulesClient extends BaseClient {
   // Property Rules (PropertySources)
@@ -19,7 +19,7 @@ export class PropertyRulesClient extends BaseClient {
   }
 
   async getPropertyRule(propertyRuleId: number, params?: { format?: string; fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/propertyrules/${propertyRuleId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('GET', `/setting/propertyrules/${encodePathSegment(propertyRuleId, 'propertyRuleId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async createPropertyRule(propertyRule: any) {
@@ -29,14 +29,14 @@ export class PropertyRulesClient extends BaseClient {
   async updatePropertyRule(propertyRuleId: number, propertyRule: any, params?: { reason?: string }) {
     return this.request<LMResponse<any>>(
       'PATCH',
-      `/setting/propertyrules/${propertyRuleId}`,
+      `/setting/propertyrules/${encodePathSegment(propertyRuleId, 'propertyRuleId')}`,
       propertyRule,
       this.cleanParams(params || {}),
     );
   }
 
   async deletePropertyRule(propertyRuleId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/propertyrules/${propertyRuleId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/propertyrules/${encodePathSegment(propertyRuleId, 'propertyRuleId')}`);
   }
 
   async importPropertyRule(content: string, params?: { handleConflict?: string; fieldsToPreserve?: string }) {

@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class NetscansClient extends BaseClient {
   // Netscans
@@ -19,7 +19,7 @@ export class NetscansClient extends BaseClient {
   }
 
   async getNetscan(netscanId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/netscans/${netscanId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/setting/netscans/${encodePathSegment(netscanId, 'netscanId')}`, undefined, params);
   }
 
   async createNetscan(netscan: any) {
@@ -27,10 +27,10 @@ export class NetscansClient extends BaseClient {
   }
 
   async updateNetscan(netscanId: number, netscan: any) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/netscans/${netscanId}`, netscan);
+    return this.request<LMResponse<any>>('PATCH', `/setting/netscans/${encodePathSegment(netscanId, 'netscanId')}`, netscan);
   }
 
   async deleteNetscan(netscanId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/netscans/${netscanId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/netscans/${encodePathSegment(netscanId, 'netscanId')}`);
   }
 }

@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class InstancesClient extends BaseClient {
   // Device DataSource Instances
@@ -18,13 +18,13 @@ export class InstancesClient extends BaseClient {
 
     if (autoPaginate) {
       return this.paginateAll<any>(
-        `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/instances`,
+        `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/instances`,
         cleanedParams,
       );
     }
     return this.request<LMListResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/instances`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/instances`,
       undefined,
       cleanedParams,
     );
@@ -43,7 +43,7 @@ export class InstancesClient extends BaseClient {
   ) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/instances/${instanceId}/data`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/instances/${encodePathSegment(instanceId, 'instanceId')}/data`,
       undefined,
       params,
     );
@@ -53,7 +53,7 @@ export class InstancesClient extends BaseClient {
   async createDeviceDataSourceInstance(deviceId: number, deviceDataSourceId: number, instance: any) {
     return this.request<LMResponse<any>>(
       'POST',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/instances`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/instances`,
       instance,
     );
   }
@@ -67,7 +67,7 @@ export class InstancesClient extends BaseClient {
   ) {
     return this.request<LMResponse<any>>(
       'PATCH',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/instances/${instanceId}`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/instances/${encodePathSegment(instanceId, 'instanceId')}`,
       instance,
       this.cleanParams(params || {}),
     );
@@ -76,7 +76,7 @@ export class InstancesClient extends BaseClient {
   async deleteDeviceDataSourceInstance(deviceId: number, deviceDataSourceId: number, instanceId: number) {
     return this.request<LMResponse<any>>(
       'DELETE',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/instances/${instanceId}`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/instances/${encodePathSegment(instanceId, 'instanceId')}`,
     );
   }
 
@@ -89,7 +89,7 @@ export class InstancesClient extends BaseClient {
   ) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/instances/${instanceId}/graphs/${graphId}/data`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/instances/${encodePathSegment(instanceId, 'instanceId')}/graphs/${encodePathSegment(graphId, 'graphId')}/data`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -109,7 +109,7 @@ export class InstancesClient extends BaseClient {
   ) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/data`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/data`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -123,7 +123,7 @@ export class InstancesClient extends BaseClient {
   ) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/groups`;
+    const path = `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/groups`;
     if (autoPaginate) {
       return this.paginateAll<any>(path, cleanedParams);
     }
@@ -138,7 +138,7 @@ export class InstancesClient extends BaseClient {
   ) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/groups/${instanceGroupId}`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/groups/${encodePathSegment(instanceGroupId, 'instanceGroupId')}`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -147,7 +147,7 @@ export class InstancesClient extends BaseClient {
   async createDeviceDataSourceInstanceGroup(deviceId: number, deviceDataSourceId: number, group: any) {
     return this.request<LMResponse<any>>(
       'POST',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/groups`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/groups`,
       group,
     );
   }
@@ -160,7 +160,7 @@ export class InstancesClient extends BaseClient {
   ) {
     return this.request<LMResponse<any>>(
       'PATCH',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/groups/${instanceGroupId}`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/groups/${encodePathSegment(instanceGroupId, 'instanceGroupId')}`,
       group,
     );
   }
@@ -174,7 +174,7 @@ export class InstancesClient extends BaseClient {
   ) {
     return this.request<LMResponse<any>>(
       'PUT',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/groups/${instanceGroupId}/datapoints/${datapointId}/alertconfig`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/groups/${encodePathSegment(instanceGroupId, 'instanceGroupId')}/datapoints/${encodePathSegment(datapointId, 'datapointId')}/alertconfig`,
       config,
     );
   }
@@ -188,7 +188,7 @@ export class InstancesClient extends BaseClient {
   ) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/groups/${instanceGroupId}/graphs/${overviewGraphId}/data`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/groups/${encodePathSegment(instanceGroupId, 'instanceGroupId')}/graphs/${encodePathSegment(overviewGraphId, 'overviewGraphId')}/data`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -201,7 +201,7 @@ export class InstancesClient extends BaseClient {
   ) {
     return this.request<LMListResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/alertsettings`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/alertsettings`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -215,7 +215,7 @@ export class InstancesClient extends BaseClient {
   ) {
     return this.request<LMListResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/instances/${instanceId}/alertsettings`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/instances/${encodePathSegment(instanceId, 'instanceId')}/alertsettings`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -230,7 +230,7 @@ export class InstancesClient extends BaseClient {
   ) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/instances/${instanceId}/alertsettings/${alertSettingId}`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/instances/${encodePathSegment(instanceId, 'instanceId')}/alertsettings/${encodePathSegment(alertSettingId, 'alertSettingId')}`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -245,7 +245,7 @@ export class InstancesClient extends BaseClient {
   ) {
     return this.request<LMResponse<any>>(
       'PATCH',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/instances/${instanceId}/alertsettings/${alertSettingId}`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/instances/${encodePathSegment(instanceId, 'instanceId')}/alertsettings/${encodePathSegment(alertSettingId, 'alertSettingId')}`,
       setting,
     );
   }
@@ -267,7 +267,7 @@ export class InstancesClient extends BaseClient {
   }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/device/devicedatasourceinstances/${instanceId}/graphs/${graphId}/data`,
+      `/device/devicedatasourceinstances/${encodePathSegment(instanceId, 'instanceId')}/graphs/${encodePathSegment(graphId, 'graphId')}/data`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -290,7 +290,7 @@ export class InstancesClient extends BaseClient {
   ) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/instances/${instanceId}`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/instances/${encodePathSegment(instanceId, 'instanceId')}`,
       undefined,
       this.cleanParams(params || {}),
     );

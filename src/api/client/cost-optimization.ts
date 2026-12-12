@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class CostOptimizationClient extends BaseClient {
   // Cost Optimization Recommendations
@@ -15,7 +15,7 @@ export class CostOptimizationClient extends BaseClient {
   async getCostOptimizationRecommendation(id: string, params?: { fields?: string }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/cost-optimization/recommendations/${encodeURIComponent(id)}`,
+      `/cost-optimization/recommendations/${encodePathSegment(id, 'id')}`,
       undefined,
       params,
     );

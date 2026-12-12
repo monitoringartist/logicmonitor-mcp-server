@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class AccessGroupsClient extends BaseClient {
   // Access Groups
@@ -22,7 +22,7 @@ export class AccessGroupsClient extends BaseClient {
     fields?: string;
   }) {
     const cleanedParams = this.cleanParams(params || {});
-    return this.request<LMResponse<any>>('GET', `/setting/accessgroup/${accessGroupId}`, undefined, cleanedParams);
+    return this.request<LMResponse<any>>('GET', `/setting/accessgroup/${encodePathSegment(accessGroupId, 'accessGroupId')}`, undefined, cleanedParams);
   }
 
   async createAccessGroup(data: {
@@ -38,11 +38,11 @@ export class AccessGroupsClient extends BaseClient {
     description?: string;
     tenantId?: number;
   }) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/accessgroup/${accessGroupId}`, data);
+    return this.request<LMResponse<any>>('PATCH', `/setting/accessgroup/${encodePathSegment(accessGroupId, 'accessGroupId')}`, data);
   }
 
   async deleteAccessGroup(accessGroupId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/accessgroup/${accessGroupId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/accessgroup/${encodePathSegment(accessGroupId, 'accessGroupId')}`);
   }
 
   // Access group module mapping

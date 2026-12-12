@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 import { LogicMonitorApiError } from '../../utils/core/lm-error.js';
 import type { LogicMonitorClient } from './index.js';
 
@@ -21,7 +21,7 @@ export class DashboardsClient extends BaseClient {
   }
 
   async getDashboard(dashboardId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/dashboard/dashboards/${dashboardId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/dashboard/dashboards/${encodePathSegment(dashboardId, 'dashboardId')}`, undefined, params);
   }
 
   async createDashboard(dashboard: any) {
@@ -29,11 +29,11 @@ export class DashboardsClient extends BaseClient {
   }
 
   async updateDashboard(dashboardId: number, dashboard: any) {
-    return this.request<LMResponse<any>>('PATCH', `/dashboard/dashboards/${dashboardId}`, dashboard);
+    return this.request<LMResponse<any>>('PATCH', `/dashboard/dashboards/${encodePathSegment(dashboardId, 'dashboardId')}`, dashboard);
   }
 
   async deleteDashboard(dashboardId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/dashboard/dashboards/${dashboardId}`);
+    return this.request<LMResponse<any>>('DELETE', `/dashboard/dashboards/${encodePathSegment(dashboardId, 'dashboardId')}`);
   }
 
   /**
@@ -49,7 +49,7 @@ export class DashboardsClient extends BaseClient {
         `Dashboard with ID ${dashboardId} not found`,
         {
           status: 404,
-          path: `/dashboard/dashboards/${dashboardId}`,
+          path: `/dashboard/dashboards/${encodePathSegment(dashboardId, 'dashboardId')}`,
           errorMessage: 'Dashboard not found',
         },
       );
@@ -74,7 +74,7 @@ export class DashboardsClient extends BaseClient {
 
     // Build the URL path segments
     const groupSegments = groupPath.map(group => `dashboardGroups-${group.id}`).join(',');
-    const dashboardSegment = `dashboards-${dashboardId}`;
+    const dashboardSegment = `dashboards-${encodePathSegment(dashboardId, 'dashboardId')}`;
     const pathSegments = groupSegments ? `${groupSegments},${dashboardSegment}` : dashboardSegment;
 
     // Construct the full URL
@@ -102,7 +102,7 @@ export class DashboardsClient extends BaseClient {
         `Device with ID ${deviceId} not found`,
         {
           status: 404,
-          path: `/device/devices/${deviceId}`,
+          path: `/device/devices/${encodePathSegment(deviceId, 'deviceId')}`,
           errorMessage: 'Device not found',
         },
       );
@@ -112,7 +112,7 @@ export class DashboardsClient extends BaseClient {
     // Format: {portal}/santaba/uiv4/resources/treeNodes/t-d,id-{deviceId}?source=details
     // where "t-d" denotes the tree-node type (device) and "id-{deviceId}" the resource id.
     const baseUrl = this.baseUrl.replace('/santaba/rest', '');
-    const url = `${baseUrl}/santaba/uiv4/resources/treeNodes/t-d,id-${deviceId}?source=details`;
+    const url = `${baseUrl}/santaba/uiv4/resources/treeNodes/t-d,id-${encodePathSegment(deviceId, 'deviceId')}?source=details`;
 
     return {
       url,
@@ -133,7 +133,7 @@ export class DashboardsClient extends BaseClient {
         `Alert with ID ${alertId} not found`,
         {
           status: 404,
-          path: `/alert/alerts/${alertId}`,
+          path: `/alert/alerts/${encodePathSegment(alertId, 'alertId')}`,
           errorMessage: 'Alert not found',
         },
       );
@@ -141,7 +141,7 @@ export class DashboardsClient extends BaseClient {
 
     // Construct the full URL (simple, no hierarchy needed)
     const baseUrl = this.baseUrl.replace('/santaba/rest', '');
-    const url = `${baseUrl}/santaba/uiv4/alerts/${alertId}`;
+    const url = `${baseUrl}/santaba/uiv4/alerts/${encodePathSegment(alertId, 'alertId')}`;
 
     return {
       url,
@@ -162,7 +162,7 @@ export class DashboardsClient extends BaseClient {
         `Website with ID ${websiteId} not found`,
         {
           status: 404,
-          path: `/website/websites/${websiteId}`,
+          path: `/website/websites/${encodePathSegment(websiteId, 'websiteId')}`,
           errorMessage: 'Website not found',
         },
       );
@@ -187,7 +187,7 @@ export class DashboardsClient extends BaseClient {
 
     // Build the URL path segments
     const groupSegments = groupPath.map(group => `websiteGroups-${group.id}`).join(',');
-    const websiteSegment = `websites-${websiteId}`;
+    const websiteSegment = `websites-${encodePathSegment(websiteId, 'websiteId')}`;
     const pathSegments = groupSegments ? `${groupSegments},${websiteSegment}` : websiteSegment;
 
     // Construct the full URL (uses hash # instead of query parameter)
@@ -219,7 +219,7 @@ export class DashboardsClient extends BaseClient {
   }
 
   async getDashboardGroup(groupId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/dashboard/groups/${groupId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/dashboard/groups/${encodePathSegment(groupId, 'groupId')}`, undefined, params);
   }
 
   async createDashboardGroup(group: any) {
@@ -227,17 +227,17 @@ export class DashboardsClient extends BaseClient {
   }
 
   async updateDashboardGroup(groupId: number, group: any) {
-    return this.request<LMResponse<any>>('PATCH', `/dashboard/groups/${groupId}`, group);
+    return this.request<LMResponse<any>>('PATCH', `/dashboard/groups/${encodePathSegment(groupId, 'groupId')}`, group);
   }
 
   async deleteDashboardGroup(groupId: number, params?: { allowNonEmptyGroup?: boolean }) {
-    return this.request<LMResponse<any>>('DELETE', `/dashboard/groups/${groupId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('DELETE', `/dashboard/groups/${encodePathSegment(groupId, 'groupId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async cloneDashboardGroup(groupId: number, group: any, params?: { recursive?: boolean }) {
     return this.request<LMResponse<any>>(
       'POST',
-      `/dashboard/groups/${groupId}/asyncclone`,
+      `/dashboard/groups/${encodePathSegment(groupId, 'groupId')}/asyncclone`,
       group,
       this.cleanParams(params || {}),
     );
@@ -245,7 +245,7 @@ export class DashboardsClient extends BaseClient {
 
   // Default Dashboard (user data)
   async updateDefaultDashboard(userDataId: string, body: any) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/userdata/${encodeURIComponent(userDataId)}`, body);
+    return this.request<LMResponse<any>>('PATCH', `/setting/userdata/${encodePathSegment(userDataId, 'userDataId')}`, body);
   }
 
   // Dashboard Widgets
@@ -274,7 +274,7 @@ export class DashboardsClient extends BaseClient {
   }) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/dashboard/dashboards/${dashboardId}/widgets`;
+    const path = `/dashboard/dashboards/${encodePathSegment(dashboardId, 'dashboardId')}/widgets`;
 
     if (autoPaginate) {
       return this.paginateAll<any>(path, cleanedParams);
@@ -283,7 +283,7 @@ export class DashboardsClient extends BaseClient {
   }
 
   async getWidget(widgetId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/dashboard/widgets/${widgetId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/dashboard/widgets/${encodePathSegment(widgetId, 'widgetId')}`, undefined, params);
   }
 
   async getWidgetData(widgetId: number, params?: {
@@ -291,7 +291,7 @@ export class DashboardsClient extends BaseClient {
     end?: number;
     format?: string;
   }) {
-    return this.request<LMResponse<any>>('GET', `/dashboard/widgets/${widgetId}/data`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/dashboard/widgets/${encodePathSegment(widgetId, 'widgetId')}/data`, undefined, params);
   }
 
   async createWidget(widget: any) {
@@ -299,10 +299,10 @@ export class DashboardsClient extends BaseClient {
   }
 
   async updateWidget(widgetId: number, widget: any) {
-    return this.request<LMResponse<any>>('PATCH', `/dashboard/widgets/${widgetId}`, widget);
+    return this.request<LMResponse<any>>('PATCH', `/dashboard/widgets/${encodePathSegment(widgetId, 'widgetId')}`, widget);
   }
 
   async deleteWidget(widgetId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/dashboard/widgets/${widgetId}`);
+    return this.request<LMResponse<any>>('DELETE', `/dashboard/widgets/${encodePathSegment(widgetId, 'widgetId')}`);
   }
 }

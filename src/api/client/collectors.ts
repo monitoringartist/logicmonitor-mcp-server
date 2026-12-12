@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment, assertSafeApiPath } from './base-client.js';
 import { LogicMonitorApiError } from '../../utils/core/lm-error.js';
 
 const VALID_OS_AND_ARCH = ['linux64', 'linux32', 'win64', 'win32'];
@@ -39,7 +39,7 @@ export class CollectorsClient extends BaseClient {
   }
 
   async getCollector(collectorId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/collector/collectors/${collectorId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/setting/collector/collectors/${encodePathSegment(collectorId, 'collectorId')}`, undefined, params);
   }
 
   async createCollector(collector: any) {
@@ -53,14 +53,14 @@ export class CollectorsClient extends BaseClient {
   }) {
     return this.request<LMResponse<any>>(
       'PATCH',
-      `/setting/collector/collectors/${collectorId}`,
+      `/setting/collector/collectors/${encodePathSegment(collectorId, 'collectorId')}`,
       collector,
       params,
     );
   }
 
   async deleteCollector(collectorId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/collector/collectors/${collectorId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/collector/collectors/${encodePathSegment(collectorId, 'collectorId')}`);
   }
 
   /**
@@ -92,8 +92,8 @@ export class CollectorsClient extends BaseClient {
     }
 
     osAndArch = normalizeOsAndArch(String(osAndArch));
-    const path = `/setting/collector/collectors/${collectorId}/installers/${encodeURIComponent(osAndArch)}`;
-    const url = new URL(`${this.baseUrl}${path}`);
+    const path = `/setting/collector/collectors/${encodePathSegment(collectorId, 'collectorId')}/installers/${encodePathSegment(osAndArch, 'osAndArch')}`;
+    const url = assertSafeApiPath(path, this.baseUrl, this.portalOrigin);
 
     if (options) {
       Object.entries(options).forEach(([key, value]) => {
@@ -121,7 +121,7 @@ export class CollectorsClient extends BaseClient {
   async acknowledgeCollectorDownAlert(collectorId: number, comment?: string) {
     return this.request<LMResponse<any>>(
       'POST',
-      `/setting/collector/collectors/${collectorId}/ackdown`,
+      `/setting/collector/collectors/${encodePathSegment(collectorId, 'collectorId')}/ackdown`,
       { comment: comment ?? '' },
     );
   }
@@ -134,7 +134,7 @@ export class CollectorsClient extends BaseClient {
   async getDebugCommandResult(sessionId: string, collectorId: number) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/debug/${encodeURIComponent(sessionId)}`,
+      `/debug/${encodePathSegment(sessionId, 'sessionId')}`,
       undefined,
       this.cleanParams({ collectorId }),
     );
@@ -158,7 +158,7 @@ export class CollectorsClient extends BaseClient {
   }
 
   async getCollectorGroup(groupId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/collector/groups/${groupId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/setting/collector/groups/${encodePathSegment(groupId, 'groupId')}`, undefined, params);
   }
 
   async createCollectorGroup(group: any) {
@@ -172,43 +172,43 @@ export class CollectorsClient extends BaseClient {
   }) {
     return this.request<LMResponse<any>>(
       'PATCH',
-      `/setting/collector/groups/${groupId}`,
+      `/setting/collector/groups/${encodePathSegment(groupId, 'groupId')}`,
       group,
       this.cleanParams(params || {}),
     );
   }
 
   async deleteCollectorGroup(groupId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/collector/groups/${groupId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/collector/groups/${encodePathSegment(groupId, 'groupId')}`);
   }
 
   async listCollectorAgentLogLevels(collectorId: number) {
-    return this.request<LMResponse<any>>('GET', `/setting/collector/collectors/${collectorId}/agentloglevels`);
+    return this.request<LMResponse<any>>('GET', `/setting/collector/collectors/${encodePathSegment(collectorId, 'collectorId')}/agentloglevels`);
   }
 
   async getCollectorAgentLogLevel(collectorId: number, component: string) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/setting/collector/collectors/${collectorId}/agentloglevels/${encodeURIComponent(component)}`,
+      `/setting/collector/collectors/${encodePathSegment(collectorId, 'collectorId')}/agentloglevels/${encodePathSegment(component, 'component')}`,
     );
   }
 
   async updateCollectorAgentLogLevel(collectorId: number, component: string, body: any) {
     return this.request<LMResponse<any>>(
       'PATCH',
-      `/setting/collector/collectors/${collectorId}/agentloglevels/${encodeURIComponent(component)}`,
+      `/setting/collector/collectors/${encodePathSegment(collectorId, 'collectorId')}/agentloglevels/${encodePathSegment(component, 'component')}`,
       body,
     );
   }
 
   async getCollectorEvents(collectorId: number) {
-    return this.request<LMResponse<any>>('GET', `/setting/collector/collectors/${collectorId}/events`);
+    return this.request<LMResponse<any>>('GET', `/setting/collector/collectors/${encodePathSegment(collectorId, 'collectorId')}/events`);
   }
 
   async getCollectorStatusCheck(collectorId: number) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/setting/collector/collectors/${collectorId}/services/getStatusCheck`,
+      `/setting/collector/collectors/${encodePathSegment(collectorId, 'collectorId')}/services/getStatusCheck`,
     );
   }
 
@@ -229,7 +229,7 @@ export class CollectorsClient extends BaseClient {
   async listCollectorLogFiles(collectorId: number, params?: { format?: string }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/setting/collector/collectors/${collectorId}/logs`,
+      `/setting/collector/collectors/${encodePathSegment(collectorId, 'collectorId')}/logs`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -238,20 +238,20 @@ export class CollectorsClient extends BaseClient {
   async getCollectorLogFile(collectorId: number, fileName: string, params?: { format?: string }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/setting/collector/collectors/${collectorId}/logs/${encodeURIComponent(fileName)}`,
+      `/setting/collector/collectors/${encodePathSegment(collectorId, 'collectorId')}/logs/${encodePathSegment(fileName, 'fileName')}`,
       undefined,
       this.cleanParams(params || {}),
     );
   }
 
   async getCollectorDownloadToken(collectorId: number) {
-    return this.request<LMResponse<any>>('GET', `/setting/collector/collectors/${collectorId}/downloadToken`);
+    return this.request<LMResponse<any>>('GET', `/setting/collector/collectors/${encodePathSegment(collectorId, 'collectorId')}/downloadToken`);
   }
 
   async restartCollector(collectorId: number, body?: any) {
     return this.request<LMResponse<any>>(
       'POST',
-      `/setting/collector/collectors/${collectorId}/services/restart`,
+      `/setting/collector/collectors/${encodePathSegment(collectorId, 'collectorId')}/services/restart`,
       body || {},
     );
   }
@@ -259,7 +259,7 @@ export class CollectorsClient extends BaseClient {
   async triggerCollectorStatusCheck(collectorId: number) {
     return this.request<LMResponse<any>>(
       'POST',
-      `/setting/collector/collectors/${collectorId}/services/triggerStatusCheck`,
+      `/setting/collector/collectors/${encodePathSegment(collectorId, 'collectorId')}/services/triggerStatusCheck`,
     );
   }
 
@@ -275,12 +275,12 @@ export class CollectorsClient extends BaseClient {
   async batchUpdateCollectorAgentLogLevels(collectorId: number, levels: any[]) {
     return this.request<LMResponse<any>>(
       'PUT',
-      `/setting/collector/collectors/${collectorId}/agentloglevels`,
+      `/setting/collector/collectors/${encodePathSegment(collectorId, 'collectorId')}/agentloglevels`,
       levels,
     );
   }
 
   async listCollectorGroupCollectors(groupId: number) {
-    return this.request<LMListResponse<any>>('GET', `/setting/collector/groups/${groupId}/collectors`);
+    return this.request<LMListResponse<any>>('GET', `/setting/collector/groups/${encodePathSegment(groupId, 'groupId')}/collectors`);
   }
 }

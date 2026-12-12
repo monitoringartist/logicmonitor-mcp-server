@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class DiagnosticsClient extends BaseClient {
   // DiagnosticSources
@@ -18,7 +18,7 @@ export class DiagnosticsClient extends BaseClient {
   }
 
   async getDiagnosticSource(diagnosticSourceId: number, params?: { format?: string; fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/diagnosticsources/${diagnosticSourceId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('GET', `/setting/diagnosticsources/${encodePathSegment(diagnosticSourceId, 'diagnosticSourceId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async createDiagnosticSource(diagnosticSource: any) {
@@ -26,11 +26,11 @@ export class DiagnosticsClient extends BaseClient {
   }
 
   async updateDiagnosticSource(diagnosticSourceId: number, diagnosticSource: any, params?: { reason?: string }) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/diagnosticsources/${diagnosticSourceId}`, diagnosticSource, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('PATCH', `/setting/diagnosticsources/${encodePathSegment(diagnosticSourceId, 'diagnosticSourceId')}`, diagnosticSource, this.cleanParams(params || {}));
   }
 
   async deleteDiagnosticSource(diagnosticSourceId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/diagnosticsources/${diagnosticSourceId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/diagnosticsources/${encodePathSegment(diagnosticSourceId, 'diagnosticSourceId')}`);
   }
 
   async importDiagnosticSource(content: string, params?: { handleConflict?: string; fieldsToPreserve?: string }) {
@@ -67,7 +67,7 @@ export class DiagnosticsClient extends BaseClient {
   }
 
   async getRemediationSource(remediationSourceId: number, params?: { format?: string; fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/setting/remediationsources/${remediationSourceId}`, undefined, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('GET', `/setting/remediationsources/${encodePathSegment(remediationSourceId, 'remediationSourceId')}`, undefined, this.cleanParams(params || {}));
   }
 
   async createRemediationSource(remediationSource: any) {
@@ -75,11 +75,11 @@ export class DiagnosticsClient extends BaseClient {
   }
 
   async updateRemediationSource(remediationSourceId: number, remediationSource: any, params?: { reason?: string }) {
-    return this.request<LMResponse<any>>('PATCH', `/setting/remediationsources/${remediationSourceId}`, remediationSource, this.cleanParams(params || {}));
+    return this.request<LMResponse<any>>('PATCH', `/setting/remediationsources/${encodePathSegment(remediationSourceId, 'remediationSourceId')}`, remediationSource, this.cleanParams(params || {}));
   }
 
   async deleteRemediationSource(remediationSourceId: number) {
-    return this.request<LMResponse<any>>('DELETE', `/setting/remediationsources/${remediationSourceId}`);
+    return this.request<LMResponse<any>>('DELETE', `/setting/remediationsources/${encodePathSegment(remediationSourceId, 'remediationSourceId')}`);
   }
 
   async executeRemediation(execution: any) {

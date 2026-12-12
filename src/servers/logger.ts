@@ -2,6 +2,8 @@
  * HTTP Transport Structured Logger & Log Sanitizer
  */
 
+import crypto from 'crypto';
+
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 export type LogFormat = 'json' | 'human';
 export type LoggerFn = (level: LogLevel, message: string, data?: any, requestId?: string) => void;
@@ -30,20 +32,87 @@ const SENSITIVE_FIELDS = [
   'bearer_token', 'bearertoken', 'id_token', 'idtoken',
   'token', 'jwt',
   // Secrets and keys
-  'password', 'passwd', 'pwd',
+  'password', 'passwd', 'pwd', 'passphrase',
   'secret', 'client_secret', 'clientsecret', 'session_secret', 'sessionsecret',
+  'secret_key', 'secretkey', 'access_key', 'accesskey',
   'api_key', 'apikey', 'api_secret', 'apisecret',
   'private_key', 'privatekey', 'public_key', 'publickey',
   // Credentials
   'credential', 'credentials',
   'client_id', 'clientid',
-  // Additional sensitive patterns
+  // Sessions, cookies, and CSRF/transaction tokens
   'cookie', 'csrf', 'nonce', 'jsessionid',
+  'session_id', 'sessionid', 'mcp_session_id', 'mcpsessionid',
+  'transaction_id', 'transactionid',
 ];
 
+function isSensitiveKey(key: string): boolean {
+  const lower = key.toLowerCase();
+  if (lower.endsWith('.pass') || lower.endsWith('_pass')) {
+    return true;
+  }
+  const normalizedKey = lower.replace(/[_-]/g, '');
+  return SENSITIVE_FIELDS.some(field =>
+    normalizedKey.includes(field.replace(/[_-]/g, '')),
+  );
+}
+
 /**
- * Recursively redacts sensitive fields (tokens, secrets, credentials) from
- * objects and arrays before logging.
+ * Returns a short, non-reversible SHA-256 fingerprint for correlating live
+ * session or transaction identifiers in logs without exposing raw values.
+ */
+export function fingerprintId(id: string | undefined): string | undefined {
+  if (!id) {
+    return undefined;
+  }
+  const digest = crypto.createHash('sha256').update(id).digest('hex').slice(0, 8);
+  return `id#${digest}`;
+}
+
+/**
+ * Redacts sensitive query parameters from a URL before logging.
+ */
+export function sanitizeUrlForLogging(rawUrl: string | URL): string {
+  try {
+    const parsed = rawUrl instanceof URL ? new URL(rawUrl.toString()) : new URL(rawUrl);
+    if (parsed.username || parsed.password) {
+      parsed.username = '';
+      parsed.password = '';
+    }
+    for (const key of Array.from(parsed.searchParams.keys())) {
+      if (isSensitiveKey(key)) {
+        parsed.searchParams.set(key, '[REDACTED]');
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return '[INVALID_URL]';
+  }
+}
+
+/**
+ * Sanitizes an object/payload first (while keys are still structured) and then
+ * truncates oversized serialized JSON so debug logs never bypass key redaction.
+ */
+export function sanitizeBodyForLogging(body: unknown, maxChars: number = 500): unknown {
+  if (body === undefined || body === null) {
+    return body;
+  }
+  const sanitized = sanitizeForLogging(body);
+  try {
+    const serialized = JSON.stringify(sanitized);
+    if (serialized && serialized.length > maxChars) {
+      return `${serialized.substring(0, maxChars)}... (truncated)`;
+    }
+  } catch {
+    return '[UNSERIALIZABLE_BODY]';
+  }
+  return sanitized;
+}
+
+/**
+ * Recursively redacts sensitive fields (tokens, secrets, credentials, session IDs)
+ * from objects and arrays before logging without leaking prefix characters.
  */
 export function sanitizeForLogging(data: any): any {
   if (data === null || data === undefined) {
@@ -52,7 +121,7 @@ export function sanitizeForLogging(data: any): any {
 
   if (typeof data !== 'object') {
     if (typeof data === 'string' && data.length > 32 && /^[A-Za-z0-9_+=/.-]+$/.test(data)) {
-      return `${data.substring(0, 4)}...[REDACTED]`;
+      return '[REDACTED]';
     }
     return data;
   }
@@ -62,17 +131,15 @@ export function sanitizeForLogging(data: any): any {
   }
 
   const sanitized: Record<string, any> = {};
+  // Detect LogicMonitor property objects like { name: 'snmp.pass', value: 'secret' }
+  const lmPropName = typeof data.name === 'string' ? data.name : undefined;
+  const redactLmPropValue = Boolean(lmPropName && isSensitiveKey(lmPropName));
 
   for (const [key, value] of Object.entries(data)) {
-    const normalizedKey = key.toLowerCase().replace(/[_-]/g, '');
-    const isSensitive = SENSITIVE_FIELDS.some(field =>
-      normalizedKey.includes(field.replace(/[_-]/g, '')),
-    );
+    const isSensitive = isSensitiveKey(key) || (redactLmPropValue && key === 'value');
 
     if (isSensitive) {
-      if (typeof value === 'string' && value.length > 0) {
-        sanitized[key] = value.length > 4 ? `${value.substring(0, 4)}...[REDACTED]` : '[REDACTED]';
-      } else if (value !== null && value !== undefined) {
+      if (value !== null && value !== undefined) {
         sanitized[key] = '[REDACTED]';
       } else {
         sanitized[key] = value;

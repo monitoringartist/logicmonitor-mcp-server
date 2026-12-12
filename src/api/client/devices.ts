@@ -1,4 +1,4 @@
-import { BaseClient, LMResponse, LMListResponse } from './base-client.js';
+import { BaseClient, LMResponse, LMListResponse, encodePathSegment } from './base-client.js';
 
 export class DevicesClient extends BaseClient {
   // Device Management
@@ -34,7 +34,7 @@ export class DevicesClient extends BaseClient {
   }
 
   async getDevice(deviceId: number, params?: { fields?: string }) {
-    return this.request<LMResponse<any>>('GET', `/device/devices/${deviceId}`, undefined, params);
+    return this.request<LMResponse<any>>('GET', `/device/devices/${encodePathSegment(deviceId, 'deviceId')}`, undefined, params);
   }
 
   async createDevice(device: any) {
@@ -42,11 +42,11 @@ export class DevicesClient extends BaseClient {
   }
 
   async updateDevice(deviceId: number, device: any, params?: { opType?: string }) {
-    return this.request<LMResponse<any>>('PATCH', `/device/devices/${deviceId}`, device, params);
+    return this.request<LMResponse<any>>('PATCH', `/device/devices/${encodePathSegment(deviceId, 'deviceId')}`, device, params);
   }
 
   async deleteDevice(deviceId: number, params?: { deleteFromSystem?: boolean }) {
-    return this.request<LMResponse<any>>('DELETE', `/device/devices/${deviceId}`, undefined, params);
+    return this.request<LMResponse<any>>('DELETE', `/device/devices/${encodePathSegment(deviceId, 'deviceId')}`, undefined, params);
   }
 
   // Device ConfigSource collected configs
@@ -58,7 +58,7 @@ export class DevicesClient extends BaseClient {
   ) {
     return this.request<LMListResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/instances/${instanceId}/config`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/instances/${encodePathSegment(instanceId, 'instanceId')}/config`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -73,7 +73,7 @@ export class DevicesClient extends BaseClient {
   ) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/instances/${instanceId}/config/${encodeURIComponent(configId)}`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/instances/${encodePathSegment(instanceId, 'instanceId')}/config/${encodePathSegment(configId, 'configId')}`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -82,7 +82,7 @@ export class DevicesClient extends BaseClient {
   async collectDeviceInstanceConfig(deviceId: number, deviceDataSourceId: number, instanceId: number) {
     return this.request<LMResponse<any>>(
       'POST',
-      `/device/devices/${deviceId}/devicedatasources/${deviceDataSourceId}/instances/${instanceId}/config/configCollection`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/devicedatasources/${encodePathSegment(deviceDataSourceId, 'deviceDataSourceId')}/instances/${encodePathSegment(instanceId, 'instanceId')}/config/configCollection`,
     );
   }
 
@@ -93,7 +93,7 @@ export class DevicesClient extends BaseClient {
   ) {
     return this.request<LMListResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/flows`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/flows`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -105,7 +105,7 @@ export class DevicesClient extends BaseClient {
   ) {
     return this.request<LMListResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/ports`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/ports`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -117,7 +117,7 @@ export class DevicesClient extends BaseClient {
   ) {
     return this.request<LMListResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/endpoints`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/endpoints`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -129,7 +129,7 @@ export class DevicesClient extends BaseClient {
   ) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/topTalkersGraph`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/topTalkersGraph`,
       undefined,
       this.cleanParams(params || {}),
     );
@@ -137,13 +137,13 @@ export class DevicesClient extends BaseClient {
 
   // Device properties (write)
   async createDeviceProperty(deviceId: number, name: string, value: string) {
-    return this.request<LMResponse<any>>('POST', `/device/devices/${deviceId}/properties`, { name, value });
+    return this.request<LMResponse<any>>('POST', `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/properties`, { name, value });
   }
 
   async deleteDeviceProperty(deviceId: number, propertyName: string) {
     return this.request<LMResponse<any>>(
       'DELETE',
-      `/device/devices/${deviceId}/properties/${encodeURIComponent(propertyName)}`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/properties/${encodePathSegment(propertyName, 'propertyName')}`,
     );
   }
 
@@ -162,18 +162,18 @@ export class DevicesClient extends BaseClient {
   ) {
     return this.request<LMListResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/alerts`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/alerts`,
       undefined,
       this.cleanParams(params || {}),
     );
   }
 
   async listDeviceEventSources(deviceId: number) {
-    return this.request<LMListResponse<any>>('GET', `/device/devices/${deviceId}/deviceeventsources`);
+    return this.request<LMListResponse<any>>('GET', `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/deviceeventsources`);
   }
 
   async scheduleDeviceAutoDiscovery(deviceId: number) {
-    return this.request<LMResponse<any>>('POST', `/device/devices/${deviceId}/scheduleAutoDiscovery`);
+    return this.request<LMResponse<any>>('POST', `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/scheduleAutoDiscovery`);
   }
 
   async getDevicesDeltaId(params?: { deltaId?: string }) {
@@ -181,7 +181,7 @@ export class DevicesClient extends BaseClient {
   }
 
   async getDevicesDelta(deltaId: string) {
-    return this.request<LMResponse<any>>('GET', `/device/devices/delta/${encodeURIComponent(deltaId)}`);
+    return this.request<LMResponse<any>>('GET', `/device/devices/delta/${encodePathSegment(deltaId, 'deltaId')}`);
   }
 
   // Device Properties
@@ -196,13 +196,13 @@ export class DevicesClient extends BaseClient {
     const cleanedParams = this.cleanParams(otherParams);
 
     if (autoPaginate) {
-      return this.paginateAll<any>(`/device/devices/${deviceId}/properties`, cleanedParams);
+      return this.paginateAll<any>(`/device/devices/${encodePathSegment(deviceId, 'deviceId')}/properties`, cleanedParams);
     }
-    return this.request<LMListResponse<any>>('GET', `/device/devices/${deviceId}/properties`, undefined, cleanedParams);
+    return this.request<LMListResponse<any>>('GET', `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/properties`, undefined, cleanedParams);
   }
 
   async updateDeviceProperty(deviceId: number, propertyName: string, value: string) {
-    return this.request<LMResponse<any>>('PATCH', `/device/devices/${deviceId}/properties/${propertyName}`, {
+    return this.request<LMResponse<any>>('PATCH', `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/properties/${encodePathSegment(propertyName, 'propertyName')}`, {
       value,
     });
   }
@@ -231,7 +231,7 @@ export class DevicesClient extends BaseClient {
   ) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/device/devices/${deviceId}/instances`;
+    const path = `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/instances`;
     if (autoPaginate) return this.paginateAll<any>(path, cleanedParams);
     return this.request<LMListResponse<any>>('GET', path, undefined, cleanedParams);
   }
@@ -251,7 +251,7 @@ export class DevicesClient extends BaseClient {
   ) {
     const { autoPaginate = false, ...otherParams } = params || {};
     const cleanedParams = this.cleanParams(otherParams);
-    const path = `/device/devices/${deviceId}/sdts`;
+    const path = `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/sdts`;
     if (autoPaginate) return this.paginateAll<any>(path, cleanedParams);
     return this.request<LMListResponse<any>>('GET', path, undefined, cleanedParams);
   }
@@ -259,7 +259,7 @@ export class DevicesClient extends BaseClient {
   async getDeviceProperty(deviceId: number, propertyName: string, params?: { fields?: string }) {
     return this.request<LMResponse<any>>(
       'GET',
-      `/device/devices/${deviceId}/properties/${encodeURIComponent(propertyName)}`,
+      `/device/devices/${encodePathSegment(deviceId, 'deviceId')}/properties/${encodePathSegment(propertyName, 'propertyName')}`,
       undefined,
       this.cleanParams(params || {}),
     );
