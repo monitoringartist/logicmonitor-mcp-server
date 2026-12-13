@@ -588,6 +588,7 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 - `delete_action_chain` - Delete an action chain
 - `delete_action_rule` - Delete an action rule
 - `delete_alert_rule` - Delete alert rule
+- `escalate_alert` - Escalate an alert to the next stage
 - `set_action_rule_status` - Enable or disable an action rule
 - `update_action_chain` - Modify an action chain
 - `update_action_rule` - Modify an action rule
@@ -598,6 +599,7 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 **Read-Only:**
 - `fetch_instances_data` - Bulk-fetch metric data for multiple instances
 - `get_configsource` - Get configsource details
+- `get_configsource_update_reasons` - Get ConfigSource change-reason history
 - `get_datasource` - Get datasource details
 - `get_datasource_overview_graph` - Get an overview graph definition
 - `get_eventsource` - Get eventsource details
@@ -616,11 +618,10 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 - `get_resource_instance_data` - Get time-series metrics data
 - `get_resource_instance_group` - Get instance group details
 - `get_resource_sdt_history` - Get a device's SDT history
-- `list_all_resource_instances` - List all datasource instances across a device
-- `list_resource_sdts` - List scheduled down times (SDTs) for a device
 - `get_resource_top_talkers_graph` - Get NetFlow top-talkers graph data
 - `get_resources_delta` - Fetch device changes since a delta snapshot
 - `get_resources_delta_id` - Start a device delta-tracking session
+- `list_all_resource_instances` - List all datasource instances across a device
 - `list_configsources` - List configuration sources
 - `list_datasource_devices` - List devices a datasource is applied to
 - `list_datasource_overview_graphs` - List a datasource's overview graphs
@@ -640,29 +641,39 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 - `list_resource_netflow_endpoints` - List NetFlow traffic by endpoint
 - `list_resource_netflow_flows` - List NetFlow traffic flows
 - `list_resource_netflow_ports` - List NetFlow traffic by port
+- `list_resource_sdts` - List scheduled down times (SDTs) for a device
 
 **Write Operations:**
+- `collect_resource_instance_config` - Trigger immediate config collection for an instance
 - `create_configsource` - Create a new ConfigSource
 - `create_datasource` - Create a new DataSource (LogicModule)
 - `create_eventsource` - Create a new EventSource
 - `create_logsource` - Create a new LogSource
 - `create_property_rule` - Create a new PropertySource
+- `create_resource_instance` - Add a datasource instance to a device
+- `create_resource_instance_group` - Create a datasource instance group
 - `delete_configsource` - Delete a ConfigSource
 - `delete_datasource` - Delete a DataSource
 - `delete_eventsource` - Delete an EventSource
 - `delete_logsource` - Delete a LogSource
 - `delete_property_rule` - Delete a PropertySource
+- `delete_resource_instance` - Delete a datasource instance
 - `import_configsource` - Import a ConfigSource from a JSON/XML definition
 - `import_datasource` - Import a DataSource from XML/JSON
 - `import_eventsource` - Import an EventSource from a JSON/XML definition
 - `import_logsource` - Import a LogSource from a JSON definition
 - `import_property_rule` - Import a PropertySource from a JSON definition
+- `schedule_resource_auto_discovery` - Trigger Active Discovery on a device
 - `update_configsource` - Modify a ConfigSource
 - `update_datasource` - Modify a DataSource
 - `update_eventsource` - Modify an EventSource
+- `update_instance_alert_conf` - Update an instance alert threshold
+- `update_instance_group_alert_threshold` - Set a datapoint alert threshold on an instance group
 - `update_logsource` - Modify a LogSource
 - `update_property_rule` - Modify a PropertySource
 - `update_resource_datasource` - Modify device datasource configuration
+- `update_resource_instance` - Update a datasource instance
+- `update_resource_instance_group` - Update a datasource instance group
 
 ### Dashboards & Reporting
 
@@ -697,6 +708,7 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 - `generate_report` - Run a report on demand (async; returns taskId)
 - `update_dashboard` - Modify dashboard
 - `update_dashboard_group` - Update a dashboard group
+- `update_default_dashboard` - Set the default dashboard preference
 - `update_report` - Modify a report
 - `update_report_group` - Modify report group
 - `update_widget` - Modify a widget
@@ -749,9 +761,11 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 - `link_website` - Generate direct link to website in LM UI
 - `get_website` - Get website monitor details
 - `get_website_checkpoint_data` - Get raw monitoring data for a website checkpoint
+- `get_website_graph_by_name` - Get website graph data by graph name
 - `get_website_graph_data` - Get rendered graph data for a website checkpoint
 - `get_website_group` - Get website group details
 - `get_website_group_sdt_history` - Get SDT history for a website group
+- `get_website_sdt_history` - Get SDT history for a website
 - `list_website_alerts` - List alerts for a website
 - `list_website_checkpoints` - List available monitoring checkpoints
 - `list_website_group_sdts` - List active SDTs on a website group
@@ -838,50 +852,43 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 ### Settings & LogicModules
 
 **Read-Only:**
-- `list_applies_to_functions` / `get_applies_to_function` - AppliesTo Functions
-- `list_diagnosticsources` / `get_diagnosticsource` - DiagnosticSources
-- `list_job_monitors` / `get_job_monitor` - Job Monitors (BatchJobs)
-- `list_oids` / `get_oid` - SNMP OIDs
-- `list_remediationsources` / `get_remediationsource` - RemediationSources
-- `list_topologysources` / `get_topologysource` - TopologySources
+- `get_diagnostic_remediation_sources` / `get_diagnostic_remediation_results` - List assigned diagnostic/remediation modules and fetch execution results for a resource or alert
+- `get_logicmodule_metadata` - Get LogicModule metadata
+- `list_applies_to_functions` / `get_applies_to_function` - List or get AppliesTo Functions
+- `list_diagnosticsources` / `get_diagnosticsource` - List or get DiagnosticSources
+- `list_job_monitors` / `get_job_monitor` - List or get Job Monitors (BatchJobs)
+- `list_oids` / `get_oid` - List or get SNMP OID (MIB) definitions
+- `list_remediationsources` / `get_remediationsource` - List or get RemediationSources
+- `list_topologysources` / `get_topologysource` - List or get TopologySources
 
 **Write Operations:**
-- `create_applies_to_function` / `update_applies_to_function` / `delete_applies_to_function` / `import_applies_to_function`
-- `create_diagnosticsource` / `update_diagnosticsource` / `delete_diagnosticsource` / `import_diagnosticsource` / `execute_diagnosticsource`
-- `create_job_monitor` / `update_job_monitor` / `delete_job_monitor` / `import_job_monitor`
-- `create_oid` / `update_oid` / `delete_oid` / `import_oid`
-- `create_remediationsource` / `update_remediationsource` / `delete_remediationsource` / `execute_remediation`
-- `create_topologysource` / `update_topologysource` / `delete_topologysource` / `import_topologysource`
+- `create_applies_to_function` / `update_applies_to_function` / `delete_applies_to_function` / `import_applies_to_function` - Create, update, delete, or import AppliesTo Functions
+- `create_diagnosticsource` / `update_diagnosticsource` / `delete_diagnosticsource` / `import_diagnosticsource` - Create, update, delete, or import DiagnosticSources
+- `create_job_monitor` / `update_job_monitor` / `delete_job_monitor` / `import_job_monitor` - Create, update, delete, or import Job Monitors (BatchJobs)
+- `create_oid` / `update_oid` / `delete_oid` / `import_oid` - Create, update, delete, or import SNMP OID (MIB) definitions
+- `create_remediationsource` / `update_remediationsource` / `delete_remediationsource` - Create, update, or delete RemediationSources
+- `create_topologysource` / `update_topologysource` / `delete_topologysource` / `import_topologysource` - Create, update, delete, or import TopologySources
+- `execute_diagnosticsource` - Manually trigger a DiagnosticSource module for a host
+- `execute_remediation` - Manually trigger a RemediationSource script for a host
+- `map_unmap_module_to_access_group` - Map or unmap LogicModules to access groups
 
-### Properties & Configuration
+### Properties & Group Configuration
 
 **Read-Only:**
-- `get_resource_group_datasource_alert_conf` - Alert thresholds for a group datasource
-- `list_resource_group_alerts` - Alerts across a device group
-- `list_resource_group_cluster_alert_confs` / `get_resource_group_cluster_alert_conf` - Cluster alert configurations
-- `list_resource_group_datasources` / `get_resource_group_datasource` - DataSources applied to a device group
-- `list_resource_group_properties` / `get_resource_group_property` - List or get properties for a device group
-- `list_resource_group_sdts` / `get_resource_group_sdt_history` - Device group SDTs and history
+- `get_resource_group_datasource_alert_conf` - Get alert thresholds for a device group datasource
+- `list_resource_group_alerts` - List alerts across a device group
+- `list_resource_group_cluster_alert_confs` / `get_resource_group_cluster_alert_conf` - List or get cluster alert configurations for a device group
+- `list_resource_group_datasources` / `get_resource_group_datasource` - List or get DataSources applied to a device group
+- `list_resource_group_properties` / `get_resource_group_property` - List or get custom properties for a device group
+- `list_resource_group_sdts` / `get_resource_group_sdt_history` - List active SDTs and SDT history for a device group
 - `list_resource_properties` / `get_resource_property` - List or get custom properties for a device
 
 **Write Operations:**
-- `collect_resource_instance_config` - Trigger immediate config collection
-- `create_resource_group_cluster_alert_conf` / `update_resource_group_cluster_alert_conf` / `delete_resource_group_cluster_alert_conf` - Manage cluster alert configurations
-- `create_resource_group_property` / `delete_resource_group_property` - Add/remove a device group property
-- `create_resource_instance` - Add a datasource instance to a device
-- `create_resource_instance_group` - Create a datasource instance group
-- `create_resource_property` - Add a custom property to a device
-- `delete_resource_instance` - Delete a datasource instance
-- `delete_resource_property` - Delete a custom property from a device
-- `schedule_resource_auto_discovery` - Trigger Active Discovery on a device
-- `update_instance_alert_conf` - Update an instance alert threshold
-- `update_instance_group_alert_threshold` - Set a datapoint alert threshold on an instance group
+- `create_resource_group_cluster_alert_conf` / `update_resource_group_cluster_alert_conf` / `delete_resource_group_cluster_alert_conf` - Manage cluster alert configurations for a device group
+- `create_resource_group_property` / `update_resource_group_property` / `delete_resource_group_property` - Add, update, or remove a device group property
+- `create_resource_property` / `update_resource_property` / `delete_resource_property` - Add, update, or remove a custom property on a device
 - `update_resource_group_datasource` - Update a datasource applied to a device group
 - `update_resource_group_datasource_alert_conf` - Update group datasource alert thresholds
-- `update_resource_group_property` - Update device group property value
-- `update_resource_instance` - Update a datasource instance
-- `update_resource_instance_group` - Update a datasource instance group
-- `update_resource_property` - Update device property value
 
 ### Scheduled Down Time (SDT)
 
@@ -922,22 +929,22 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 ### Log Management (Search, Pipelines, Queries, Partitions)
 
 **Read-Only:**
+- `list_log_alert_groups` / `get_log_alert_group` / `export_log_alert_groups` - List, get, or export log alert pipelines (groups)
+- `list_log_alerts` / `get_log_alert` - List or get log alerts (pipeline processors)
+- `list_log_partitions` / `get_log_partition` / `get_log_partition_retentions` - List or get log partitions and available retention options
+- `list_log_query_groups` / `get_log_query_group` / `list_log_query_group_queries` / `list_log_query_groups_by_type` - List or get log query groups and saved queries
+- `list_tracked_queries` / `get_tracked_query` - List or get tracked log queries
+- `list_tracked_query_groups` / `get_tracked_query_group` - List or get tracked query groups
 - `search_logs` / `poll_log_search` - Official REST API v3 log search & async result polling
-- `list_log_alert_groups` / `get_log_alert_group` / `export_log_alert_groups` - Log alert pipelines (groups)
-- `list_log_alerts` / `get_log_alert` - Log alerts (pipeline processors)
-- `list_log_partitions` / `get_log_partition` / `get_log_partition_retentions` - Log partitions
-- `list_log_query_groups` / `get_log_query_group` / `list_log_query_group_queries` / `list_log_query_groups_by_type` - Log query groups
-- `list_tracked_queries` / `get_tracked_query` - Tracked log queries
-- `list_tracked_query_groups` / `get_tracked_query_group` - Tracked query groups
 
 **Write Operations:**
+- `create_log_alert` / `update_log_alert` / `delete_log_alert` / `set_log_alert_status` - Create, update, delete, or enable/disable log alerts (pipeline processors)
+- `create_log_alert_group` / `update_log_alert_group` / `delete_log_alert_group` / `import_log_alert_groups` - Create, update, delete, or import log alert pipelines (groups)
+- `create_log_partition` / `update_log_partition` / `delete_log_partition` / `log_partition_action` - Create, update, delete, or pause/resume log partitions
+- `create_log_query_group` / `update_log_query_group` / `delete_log_query_group` / `import_log_query_groups` / `move_log_queries` - Create, update, delete, or import log query groups and move saved queries between groups
+- `create_tracked_query` / `update_tracked_query` / `delete_tracked_query` - Create, update (pause/resume), or delete tracked log queries
+- `create_tracked_query_group` / `update_tracked_query_group` / `delete_tracked_query_group` - Create, update, or delete tracked query groups
 - `stop_log_search` - Stop a running API v3 log search query
-- `create_log_alert` / `update_log_alert` / `delete_log_alert` / `set_log_alert_status`
-- `create_log_alert_group` / `update_log_alert_group` / `delete_log_alert_group` / `import_log_alert_groups`
-- `create_log_partition` / `update_log_partition` / `delete_log_partition` / `log_partition_action`
-- `create_log_query_group` / `update_log_query_group` / `delete_log_query_group` / `import_log_query_groups` / `move_log_queries`
-- `create_tracked_query` / `update_tracked_query` / `delete_tracked_query`
-- `create_tracked_query_group` / `update_tracked_query_group` / `delete_tracked_query_group`
 
 ### OpenTelemetry (OTel) Metrics
 
@@ -954,37 +961,46 @@ Every tool declares the full set of MCP annotations: `title`, `readOnlyHint`, `d
 - `test_gcp_account` - Validate GCP credentials
 - `test_saas_account` - Validate SaaS account credentials
 
-### Diagnostics, Action Tools, Metrics & Account
+### Action Tools, Metrics & Account
 
 **Read-Only:**
-- `get_configsource_update_reasons` - ConfigSource change-reason history
-- `get_contract_info` - Contract & usage information
-- `get_diagnostic_remediation_sources` / `get_diagnostic_remediation_results` - Diagnostic remediation
-- `get_external_api_stats` - External API usage statistics
-- `get_focus_cost_usage` - FOCUS v1.3 Cost and Usage shaped usage export
-- `get_integration_audit_logs` - Integration audit logs
-- `get_logicmodule_metadata` - LogicModule metadata
-- `get_metrics_summary` / `get_metrics_usage` - Push-metrics ingestion summary & usage
-- `get_website_graph_by_name` - Website graph data by graph name
-- `get_website_sdt_history` - Website SDT history
-- `list_resource_action_tools` / `search_action_tool_executions` - Action tools & execution history
-- `list_unmonitored_devices` - Discovered but unmonitored devices
+- `get_contract_info` - Get contract & usage information
+- `get_external_api_stats` - Get external API usage statistics
+- `get_focus_cost_usage` - Get FOCUS v1.3 Cost and Usage shaped usage export
+- `get_integration_audit_logs` - Get integration audit logs
+- `get_metrics_summary` / `get_metrics_usage` - Get push-metrics ingestion summary & usage statistics
+- `list_resource_action_tools` / `search_action_tool_executions` - List resource action tools & search execution history
+- `list_unmonitored_devices` - List discovered but unmonitored devices
 
 **Write Operations:**
 - `add_dns_mapping` - Add a DNS mapping
-- `escalate_alert` - Escalate an alert to the next stage
-- `execute_action_tool` - Execute an action tool
-- `map_unmap_module_to_access_group` - Map/unmap LogicModules to access groups
-- `update_default_dashboard` - Set the default dashboard preference
+- `execute_action_tool` - Execute an action tool (Ansible playbook) for a resource
+
+### Experimental Tools (Optional — Disabled by Default)
+
+Enable explicitly via `--enable-experimental-tools` / `MCP_ENABLE_EXPERIMENTAL_TOOLS=true` (requires portal session auth via `LM_JSESSIONID` or `LM_USERNAME` + `LM_PASSWORD`). When enabled, any `exp_<name>` tool automatically disables the matching non-`exp_` standard tool and logs this at startup.
+
+**Read-Only (unofficial API v4 — not officially supported by LogicMonitor):**
+- `exp_search_logs` - Search LogicMonitor logs using LogicMonitor Query Language (LQL) (`raw`, `aggregate`, and `graph` queries, sync/async polling, cursor pagination). Disables standard `search_logs` when enabled. May change or stop working at any time.
+- `exp_translate_log_query` - Translate a plain-English natural-language log query into LQL via Log Copilot (`POST /santaba/rest/log/query/english`), which can then be executed with `exp_search_logs`. Output is AI-generated (may require syntax/semantic review) and ignores time ranges (pass `startAtMS`/`endAtMS` separately). May change or stop working at any time.
 
 ### Summary
 
 - **219 read-only tools** - Safe for production monitoring
 - **192 write tools** - Require caution (disabled by default with `--read-only`)
 - **411 total official tools** (**100% LogicMonitor OpenAPI v3 coverage**; `PUT` endpoints are intentionally omitted where `PATCH` is available to minimize the number of MCP tools)
-- **2 optional experimental tools** (disabled by default; enable via `--enable-experimental-tools` / `MCP_ENABLE_EXPERIMENTAL_TOOLS=true`; when enabled, any `exp_<name>` tool automatically disables the matching non-`exp_` standard tool and logs this at startup — resulting in **412** active tools in full mode or **220** in read-only mode):
-  - `exp_search_logs` *(read-only, unofficial API v4 — disables standard `search_logs` when enabled)* - Search LogicMonitor logs using LogicMonitor Query Language (LQL) (`raw`, `aggregate`, and `graph` queries, sync/async polling, cursor pagination). Not officially supported by LogicMonitor; may change or stop working at any time.
-  - `exp_translate_log_query` *(read-only, unofficial API v4)* - Translate a plain-English natural-language log query into LQL via Log Copilot (`POST /santaba/rest/log/query/english`), which can then be executed with `exp_search_logs`. Output is AI-generated (may require syntax/semantic review) and ignores time ranges (pass `startAtMS`/`endAtMS` separately to `exp_search_logs`). Not officially supported by LogicMonitor; may change or stop working at any time.
+- **2 optional experimental tools** (`exp_search_logs`, `exp_translate_log_query`) — disabled by default; when enabled, `exp_search_logs` shadows `search_logs`, resulting in **412** active tools in full mode or **220** in read-only mode
+
+### OAuth Tool Scopes
+
+When OAuth/OIDC authorization is enabled on HTTP/SSE transports, every tool requires `mcp:tools` plus a LogicMonitor access scope (`lm:admin` implies `lm:write` and `lm:read`; `lm:write` and `lm:users:manage` imply `lm:read`; resource-specific `:write` scopes imply their `:read` counterpart):
+
+| Scope | Applies To |
+|-------|------------|
+| `lm:read` *(or granular `lm:alerts:read`, `lm:dashboards:read`)* | Read-only tools (218 official + 2 experimental; `list_users` requires `lm:admin`) |
+| `lm:write` *(or granular `lm:alerts:write`, `lm:devices:write`, `lm:dashboards:write`)* | Standard write operations (152 tools) |
+| `lm:users:manage` | User, API token, and role write operations (`create`/`update`/`delete` for users, API tokens, and roles — 9 tools) |
+| `lm:admin` | High-risk administrative and execution operations (32 tools): remote execution (`execute_debug_command`, `execute_diagnosticsource`, `execute_remediation`, `execute_action_tool`), script-bearing LogicModule writes (`datasource`, `configsource`, `eventsource`, `property_rule`, `diagnosticsource`, `remediationsource`), Ansible integration writes (`create_ansible_integration`, `update_ansible_integration`), tenant registration writes (`create_tenant_registration`, `update_tenant_registration`), and `list_users` |
 
 ## Security Considerations
 
