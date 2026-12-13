@@ -4,80 +4,12 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
-
-// Since sanitizeForLogging is an internal function in the SSE transport section,
-// we'll test the concept by implementing the same logic here for testing
-function sanitizeForLogging(data: any): any {
-  // Handle primitives (strings, numbers, booleans, null, undefined)
-  if (data === null || data === undefined) {
-    return data;
-  }
-
-  if (typeof data !== 'object') {
-    // If it's a string, check if it looks like a token/secret (long alphanumeric string)
-    if (typeof data === 'string' && data.length > 32 && /^[A-Za-z0-9_\-+=/.]+$/.test(data)) {
-      return `${data.substring(0, 4)}...[REDACTED]`;
-    }
-    return data;
-  }
-
-  // Handle arrays
-  if (Array.isArray(data)) {
-    return data.map(item => sanitizeForLogging(item));
-  }
-
-  // Handle objects - redact sensitive fields
-  const sanitized: Record<string, any> = {};
-
-  // Comprehensive list of sensitive field patterns
-  const sensitiveFields = [
-    // OAuth and authentication
-    'state', 'code', 'code_verifier', 'code_challenge',
-    'authorization', 'auth',
-    // Tokens
-    'access_token', 'accesstoken', 'refresh_token', 'refreshtoken',
-    'bearer_token', 'bearertoken', 'id_token', 'idtoken',
-    'token', 'jwt',
-    // Secrets and keys
-    'password', 'passwd', 'pwd',
-    'secret', 'client_secret', 'clientsecret', 'session_secret', 'sessionsecret',
-    'api_key', 'apikey', 'api_secret', 'apisecret',
-    'private_key', 'privatekey', 'public_key', 'publickey',
-    // Credentials
-    'credential', 'credentials',
-    'client_id', 'clientid',
-    // Additional sensitive patterns
-    'cookie', 'csrf', 'nonce',
-  ];
-
-  for (const [key, value] of Object.entries(data)) {
-    // Normalize key for comparison (lowercase, remove underscores/hyphens)
-    const normalizedKey = key.toLowerCase().replace(/[_-]/g, '');
-
-    // Check if this field matches any sensitive pattern
-    const isSensitive = sensitiveFields.some(field =>
-      normalizedKey.includes(field.replace(/[_-]/g, '')),
-    );
-
-    if (isSensitive) {
-      // Redact sensitive fields completely
-      if (typeof value === 'string' && value.length > 0) {
-        sanitized[key] = value.length > 4 ? `${value.substring(0, 4)}...[REDACTED]` : '[REDACTED]';
-      } else if (value !== null && value !== undefined) {
-        sanitized[key] = '[REDACTED]';
-      } else {
-        sanitized[key] = value;
-      }
-    } else if (typeof value === 'object' && value !== null) {
-      // Recursively sanitize nested objects and arrays
-      sanitized[key] = sanitizeForLogging(value);
-    } else {
-      sanitized[key] = value;
-    }
-  }
-
-  return sanitized;
-}
+import {
+  sanitizeForLogging,
+  sanitizeBodyForLogging,
+  sanitizeUrlForLogging,
+  fingerprintId,
+} from './logger.js';
 
 describe('sanitizeForLogging', () => {
   describe('Primitive values', () => {
@@ -97,11 +29,11 @@ describe('sanitizeForLogging', () => {
       expect(sanitizeForLogging('test message')).toBe('test message');
     });
 
-    it('should redact long alphanumeric strings that look like tokens', () => {
+    it('should redact long alphanumeric strings that look like tokens without leaking prefix chars', () => {
       const longToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0';
       const result = sanitizeForLogging(longToken);
-      expect(result).toBe('eyJh...[REDACTED]');
-      expect(result).not.toContain('eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9');
+      expect(result).toBe('[REDACTED]');
+      expect(result).not.toContain('eyJh');
     });
 
     it('should not redact long strings with spaces', () => {
@@ -117,7 +49,7 @@ describe('sanitizeForLogging', () => {
         username: 'john',
       };
       const result = sanitizeForLogging(data);
-      expect(result.access_token).toBe('supe...[REDACTED]');
+      expect(result.access_token).toBe('[REDACTED]');
       expect(result.username).toBe('john');
     });
 
@@ -127,7 +59,7 @@ describe('sanitizeForLogging', () => {
         userId: 42,
       };
       const result = sanitizeForLogging(data);
-      expect(result.refresh_token).toBe('refr...[REDACTED]');
+      expect(result.refresh_token).toBe('[REDACTED]');
       expect(result.userId).toBe(42);
     });
 
@@ -136,7 +68,7 @@ describe('sanitizeForLogging', () => {
         bearerToken: 'bearer-secret-token-123456',
       };
       const result = sanitizeForLogging(data);
-      expect(result.bearerToken).toBe('bear...[REDACTED]');
+      expect(result.bearerToken).toBe('[REDACTED]');
     });
 
     it('should redact OAuth state parameter', () => {
@@ -145,7 +77,7 @@ describe('sanitizeForLogging', () => {
         redirect_uri: 'https://example.com/callback',
       };
       const result = sanitizeForLogging(data);
-      expect(result.state).toBe('oaut...[REDACTED]');
+      expect(result.state).toBe('[REDACTED]');
       expect(result.redirect_uri).toBe('https://example.com/callback');
     });
 
@@ -154,7 +86,7 @@ describe('sanitizeForLogging', () => {
         code: 'auth-code-123456',
       };
       const result = sanitizeForLogging(data);
-      expect(result.code).toBe('auth...[REDACTED]');
+      expect(result.code).toBe('[REDACTED]');
     });
 
     it('should redact code_verifier and code_challenge', () => {
@@ -163,8 +95,8 @@ describe('sanitizeForLogging', () => {
         code_challenge: 'challenge-123456',
       };
       const result = sanitizeForLogging(data);
-      expect(result.code_verifier).toBe('veri...[REDACTED]');
-      expect(result.code_challenge).toBe('chal...[REDACTED]');
+      expect(result.code_verifier).toBe('[REDACTED]');
+      expect(result.code_challenge).toBe('[REDACTED]');
     });
   });
 
@@ -175,7 +107,7 @@ describe('sanitizeForLogging', () => {
         email: 'user@example.com',
       };
       const result = sanitizeForLogging(data);
-      expect(result.password).toBe('my-s...[REDACTED]');
+      expect(result.password).toBe('[REDACTED]');
       expect(result.email).toBe('user@example.com');
     });
 
@@ -185,18 +117,22 @@ describe('sanitizeForLogging', () => {
         clientSecret: 'another-secret-456',
       };
       const result = sanitizeForLogging(data);
-      expect(result.client_secret).toBe('clie...[REDACTED]');
-      expect(result.clientSecret).toBe('anot...[REDACTED]');
+      expect(result.client_secret).toBe('[REDACTED]');
+      expect(result.clientSecret).toBe('[REDACTED]');
     });
 
     it('should redact API keys and secrets', () => {
       const data = {
         api_key: 'api-key-123456',
         apiSecret: 'api-secret-789',
+        accessKey: 'aws-access-key',
+        secretKey: 'azure-secret-key',
       };
       const result = sanitizeForLogging(data);
-      expect(result.api_key).toBe('api-...[REDACTED]');
-      expect(result.apiSecret).toBe('api-...[REDACTED]');
+      expect(result.api_key).toBe('[REDACTED]');
+      expect(result.apiSecret).toBe('[REDACTED]');
+      expect(result.accessKey).toBe('[REDACTED]');
+      expect(result.secretKey).toBe('[REDACTED]');
     });
 
     it('should redact private and public keys', () => {
@@ -205,8 +141,15 @@ describe('sanitizeForLogging', () => {
         publicKey: '-----BEGIN PUBLIC KEY-----',
       };
       const result = sanitizeForLogging(data);
-      expect(result.private_key).toBe('----...[REDACTED]');
-      expect(result.publicKey).toBe('----...[REDACTED]');
+      expect(result.private_key).toBe('[REDACTED]');
+      expect(result.publicKey).toBe('[REDACTED]');
+    });
+
+    it('should redact LogicMonitor *.pass property objects', () => {
+      const data = { name: 'snmp.auth.pass', value: 'super-secret-snmp-password' };
+      const result = sanitizeForLogging(data);
+      expect(result.name).toBe('snmp.auth.pass');
+      expect(result.value).toBe('[REDACTED]');
     });
   });
 
@@ -217,8 +160,8 @@ describe('sanitizeForLogging', () => {
         refresh_token: 'token2',
       };
       const result = sanitizeForLogging(data);
-      expect(result.access_token).toBe('toke...[REDACTED]');
-      expect(result.refresh_token).toBe('toke...[REDACTED]');
+      expect(result.access_token).toBe('[REDACTED]');
+      expect(result.refresh_token).toBe('[REDACTED]');
     });
 
     it('should redact fields in camelCase', () => {
@@ -228,9 +171,9 @@ describe('sanitizeForLogging', () => {
         bearerToken: 'token3',
       };
       const result = sanitizeForLogging(data);
-      expect(result.accessToken).toBe('toke...[REDACTED]');
-      expect(result.refreshToken).toBe('toke...[REDACTED]');
-      expect(result.bearerToken).toBe('toke...[REDACTED]');
+      expect(result.accessToken).toBe('[REDACTED]');
+      expect(result.refreshToken).toBe('[REDACTED]');
+      expect(result.bearerToken).toBe('[REDACTED]');
     });
 
     it('should redact fields with hyphens', () => {
@@ -239,8 +182,8 @@ describe('sanitizeForLogging', () => {
         'api-key': 'key123',
       };
       const result = sanitizeForLogging(data);
-      expect(result['access-token']).toBe('toke...[REDACTED]');
-      expect(result['api-key']).toBe('key1...[REDACTED]');
+      expect(result['access-token']).toBe('[REDACTED]');
+      expect(result['api-key']).toBe('[REDACTED]');
     });
   });
 
@@ -258,9 +201,9 @@ describe('sanitizeForLogging', () => {
       };
       const result = sanitizeForLogging(data);
       expect(result.user.username).toBe('john');
-      expect(result.user.password).toBe('secr...[REDACTED]');
-      expect(result.response.access_token).toBe('acce...[REDACTED]');
-      expect(result.response.refresh_token).toBe('refr...[REDACTED]');
+      expect(result.user.password).toBe('[REDACTED]');
+      expect(result.response.access_token).toBe('[REDACTED]');
+      expect(result.response.refresh_token).toBe('[REDACTED]');
     });
 
     it('should handle deeply nested objects', () => {
@@ -275,7 +218,7 @@ describe('sanitizeForLogging', () => {
         },
       };
       const result = sanitizeForLogging(data);
-      expect(result.level1.level2.level3.secret).toBe('deep...[REDACTED]');
+      expect(result.level1.level2.level3.secret).toBe('[REDACTED]');
       expect(result.level1.level2.level3.message).toBe('not secret');
     });
   });
@@ -288,9 +231,9 @@ describe('sanitizeForLogging', () => {
       ];
       const result = sanitizeForLogging(data);
       expect(result[0].username).toBe('user1');
-      expect(result[0].password).toBe('pass...[REDACTED]');
+      expect(result[0].password).toBe('[REDACTED]');
       expect(result[1].username).toBe('user2');
-      expect(result[1].token).toBe('toke...[REDACTED]');
+      expect(result[1].token).toBe('[REDACTED]');
     });
 
     it('should handle arrays of primitives', () => {
@@ -308,7 +251,7 @@ describe('sanitizeForLogging', () => {
       };
       const result = sanitizeForLogging(data);
       expect(result.users[0].name).toBe('user1');
-      expect(result.users[0].settings.password).toBe('pass...[REDACTED]');
+      expect(result.users[0].settings.password).toBe('[REDACTED]');
       expect(result.users[1].name).toBe('user2');
       expect(result.users[1].settings.apiKey).toBe('[REDACTED]');
     });
@@ -362,7 +305,7 @@ describe('sanitizeForLogging', () => {
     });
   });
 
-  describe('Real-world scenarios', () => {
+  describe('Real-world scenarios & helpers', () => {
     it('should sanitize OAuth callback data', () => {
       const data = {
         code: 'authorization-code-123456',
@@ -370,8 +313,8 @@ describe('sanitizeForLogging', () => {
         redirect_uri: 'https://example.com/callback',
       };
       const result = sanitizeForLogging(data);
-      expect(result.code).toBe('auth...[REDACTED]');
-      expect(result.state).toBe('oaut...[REDACTED]');
+      expect(result.code).toBe('[REDACTED]');
+      expect(result.state).toBe('[REDACTED]');
       expect(result.redirect_uri).toBe('https://example.com/callback');
     });
 
@@ -385,9 +328,9 @@ describe('sanitizeForLogging', () => {
       };
       const result = sanitizeForLogging(data);
       expect(result.grant_type).toBe('authorization_code');
-      expect(result.code).toBe('auth...[REDACTED]');
-      expect(result.client_id).toBe('clie...[REDACTED]'); // client_id contains "clientid" so it's redacted
-      expect(result.client_secret).toBe('secr...[REDACTED]');
+      expect(result.code).toBe('[REDACTED]');
+      expect(result.client_id).toBe('[REDACTED]');
+      expect(result.client_secret).toBe('[REDACTED]');
       expect(result.redirect_uri).toBe('https://example.com/callback');
     });
 
@@ -395,21 +338,22 @@ describe('sanitizeForLogging', () => {
       const data = {
         access_token: 'new-access-token-123',
         refresh_token: 'new-refresh-token-456',
-        tokenType: 'Bearer', // Changed from token_type to tokenType to avoid redaction
+        tokenType: 'Bearer',
         expires_in: 3600,
         scope: 'read write',
       };
       const result = sanitizeForLogging(data);
-      expect(result.access_token).toBe('new-...[REDACTED]');
-      expect(result.refresh_token).toBe('new-...[REDACTED]');
-      expect(result.tokenType).toBe('Bear...[REDACTED]'); // tokenType contains "token" so it gets redacted
+      expect(result.access_token).toBe('[REDACTED]');
+      expect(result.refresh_token).toBe('[REDACTED]');
+      expect(result.tokenType).toBe('[REDACTED]');
       expect(result.expires_in).toBe(3600);
       expect(result.scope).toBe('read write');
     });
 
-    it('should sanitize session data', () => {
+    it('should redact live session IDs and transaction IDs', () => {
       const data = {
         sessionId: 'session-123',
+        transactionId: 'tx-secret-456',
         user: {
           username: 'john',
           email: 'john@example.com',
@@ -421,12 +365,37 @@ describe('sanitizeForLogging', () => {
         },
       };
       const result = sanitizeForLogging(data);
-      expect(result.sessionId).toBe('session-123');
+      expect(result.sessionId).toBe('[REDACTED]');
+      expect(result.transactionId).toBe('[REDACTED]');
       expect(result.user.username).toBe('john');
       expect(result.user.email).toBe('john@example.com');
-      expect(result.sessionData.accessToken).toBe('acce...[REDACTED]');
-      expect(result.sessionData.refreshToken).toBe('refr...[REDACTED]');
+      expect(result.sessionData.accessToken).toBe('[REDACTED]');
+      expect(result.sessionData.refreshToken).toBe('[REDACTED]');
       expect(result.sessionData.expiresAt).toBe(1234567890);
+    });
+
+    it('sanitizes oversized bodies BEFORE truncation so secrets are never leaked', () => {
+      const payload = {
+        password: 'UltraSecretPassword999',
+        secretKey: 'AzureSecretValue888',
+        padding: 'x'.repeat(700),
+      };
+      const sanitized = sanitizeBodyForLogging(payload, 200);
+      expect(typeof sanitized).toBe('string');
+      expect(sanitized as string).not.toContain('UltraSecretPassword999');
+      expect(sanitized as string).not.toContain('AzureSecretValue888');
+      expect(sanitized as string).toContain('[REDACTED]');
+    });
+
+    it('sanitizes sensitive query params in URLs and fingerprints session IDs without exposing raw values', () => {
+      const cleaned = sanitizeUrlForLogging('https://acme.logicmonitor.com/santaba/rest/test?token=secret123&size=10');
+      expect(cleaned).not.toContain('secret123');
+      expect(cleaned).toContain('size=10');
+
+      const fp = fingerprintId('raw-session-secret-value');
+      expect(fp).toMatch(/^id#[0-9a-f]{8}$/);
+      expect(fp).not.toContain('raw-session');
+      expect(fingerprintId(undefined)).toBeUndefined();
     });
   });
 });

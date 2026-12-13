@@ -6,7 +6,7 @@ export class LogicMonitorApiError extends Error {
   public readonly status: number;
   public readonly errorCode?: number;
   public readonly errorMessage?: string;
-  public readonly errorDetail?: string | null;
+  public readonly errorDetail?: string | Record<string, unknown> | null;
   public readonly path: string;
   public readonly duration?: number;
 
@@ -16,7 +16,7 @@ export class LogicMonitorApiError extends Error {
         status: number;
         errorCode?: number;
         errorMessage?: string;
-        errorDetail?: string | null;
+        errorDetail?: string | Record<string, unknown> | null;
         path: string;
         duration?: number;
       },
@@ -51,7 +51,11 @@ export class LogicMonitorApiError extends Error {
     }
 
     if (this.errorDetail) {
-      parts.push(`- ${this.errorDetail}`);
+      const detailStr =
+        typeof this.errorDetail === 'string'
+          ? this.errorDetail
+          : JSON.stringify(this.errorDetail);
+      parts.push(`- ${detailStr}`);
     }
 
     parts.push(`[${this.path}]`);

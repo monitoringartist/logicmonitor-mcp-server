@@ -33,10 +33,11 @@ RUN addgroup -g 1001 -S nodejs && \
 # Set working directory
 WORKDIR /app
 
-# Copy built application and dependencies from builder
+# Copy built application, dependencies, and pinned Swagger spec from builder
 COPY --from=builder --chown=nodejs:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=nodejs:nodejs /app/build ./build
 COPY --from=builder --chown=nodejs:nodejs /app/package.json ./
+COPY --chown=nodejs:nodejs spec/lm-swagger-v3.json ./spec/lm-swagger-v3.json
 
 # Switch to non-root user
 USER nodejs
@@ -50,9 +51,9 @@ ENV NODE_ENV=production \
     MCP_LOG_FORMAT=json \
     MCP_LOG_LEVEL=info
 
-# Health check (for HTTP/SSE modes)
+# Health check (skips cleanly in stdio mode; respects MCP_ADDRESS port and TLS in HTTP/SSE modes)
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD node -e "require('http').get('http://localhost:3000/healthz', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})" || exit 1
+    CMD node -e "const t=(process.env.MCP_TRANSPORT||'stdio').toLowerCase(); if(t==='stdio'){process.exit(0);} const addr=process.env.MCP_ADDRESS||'localhost:3000'; const port=addr.includes(':')?addr.split(':').pop():'3000'; const tls=Boolean(process.env.MCP_TLS_CERT_FILE&&process.env.MCP_TLS_KEY_FILE); const mod=require(tls?'https':'http'); mod.get({hostname:'127.0.0.1',port,path:'/healthz',rejectUnauthorized:false},(r)=>{process.exit(r.statusCode===200?0:1);}).on('error',()=>process.exit(1));" || exit 1
 
 # Use dumb-init to handle signals properly
 ENTRYPOINT ["dumb-init", "--"]

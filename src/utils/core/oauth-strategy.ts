@@ -30,7 +30,12 @@ export interface OAuthUser {
  */
 export function configureOAuthStrategy(config: OAuthConfig): void {
   const strategy = createStrategy(config);
-  passport.use(strategy);
+  // Register the strategy under the provider name so that
+  // passport.authenticate('azure'|'google'|'okta'|'auth0'|'custom'|'github')
+  // resolves correctly. Without this, passport-oauth2 registers under its
+  // default name 'oauth2', causing "Unknown authentication strategy" 500s
+  // at /auth/login for every non-github provider.
+  passport.use(config.provider, strategy);
 
   // Serialize user for session storage
   passport.serializeUser((user: any, done) => {
@@ -72,6 +77,67 @@ function createStrategy(config: OAuthConfig): any {
 }
 
 /**
+ * Evaluates whether an authenticated IdP user is authorized to access this MCP
+ * server according to configured allowlists (`OAUTH_ALLOWED_EMAILS`,
+ * `OAUTH_ALLOWED_DOMAINS`, `OAUTH_ALLOWED_USERS`).
+ *
+ * Public multi-tenant providers (`github`, `google`, or `azure` with `common`
+ * tenant) fail closed unless an allowlist matches or `allowAnyUser: true` is
+ * explicitly set.
+ */
+export function isOAuthUserAllowed(
+  user: Pick<OAuthUser, 'id' | 'username' | 'email'>,
+  config: OAuthConfig,
+): boolean {
+  const allowedEmails = config.allowedEmails?.map(e => e.toLowerCase()).filter(Boolean) ?? [];
+  const allowedDomains = config.allowedDomains?.map(d => d.toLowerCase().replace(/^@/, '')).filter(Boolean) ?? [];
+  const allowedUsers = config.allowedUsers?.map(u => u.toLowerCase()).filter(Boolean) ?? [];
+  const hasAllowlist = allowedEmails.length > 0 || allowedDomains.length > 0 || allowedUsers.length > 0;
+
+  if (hasAllowlist) {
+    const email = user.email?.trim().toLowerCase();
+    const username = user.username?.trim().toLowerCase();
+    const id = user.id?.trim().toLowerCase();
+
+    if (email && allowedEmails.includes(email)) {
+      return true;
+    }
+    if (email && email.includes('@')) {
+      const domain = email.split('@').pop();
+      if (domain && allowedDomains.includes(domain)) {
+        return true;
+      }
+    }
+    if ((username && allowedUsers.includes(username)) || (id && allowedUsers.includes(id))) {
+      return true;
+    }
+    return false;
+  }
+
+  const azureTenant = process.env.OAUTH_AZURE_TENANT_ID?.trim().toLowerCase();
+  const isPublicMultiTenantIdp =
+    config.provider === 'github' ||
+    config.provider === 'google' ||
+    (config.provider === 'azure' && (!azureTenant || azureTenant === 'common'));
+
+  if (isPublicMultiTenantIdp) {
+    return config.allowAnyUser === true;
+  }
+
+  return true;
+}
+
+function finalizeOAuthUser(user: OAuthUser, config: OAuthConfig, done: any): void {
+  if (!user.id || typeof user.id !== 'string' || user.id.trim().length === 0) {
+    return done(new Error(`OAuth provider "${config.provider}" did not return a valid user identifier`));
+  }
+  if (!isOAuthUserAllowed(user, config)) {
+    return done(null, false, { message: 'User is not authorized to access this MCP server' });
+  }
+  return done(null, user);
+}
+
+/**
  * GitHub OAuth Strategy
  */
 function createGitHubStrategy(config: OAuthConfig): GitHubStrategy {
@@ -81,14 +147,15 @@ function createGitHubStrategy(config: OAuthConfig): GitHubStrategy {
       clientSecret: config.clientSecret,
       callbackURL: config.callbackUrl,
       scope: config.scope?.split(',') || ['user:email'],
-    },
+      state: true,
+    } as any,
     (accessToken: string, refreshToken: string, profile: any, done: any) => {
       const user: OAuthUser = {
-        id: profile.id,
-        username: profile.username,
-        displayName: profile.displayName,
-        email: profile.emails?.[0]?.value,
-        avatarUrl: profile.photos?.[0]?.value,
+        id: profile?.id !== undefined && profile?.id !== null ? String(profile.id) : '',
+        username: profile?.username,
+        displayName: profile?.displayName,
+        email: profile?.emails?.[0]?.value,
+        avatarUrl: profile?.photos?.[0]?.value,
         provider: 'github',
         tokens: {
           accessToken,
@@ -97,7 +164,7 @@ function createGitHubStrategy(config: OAuthConfig): GitHubStrategy {
         },
         raw: profile,
       };
-      return done(null, user);
+      return finalizeOAuthUser(user, config, done);
     },
   );
 }
@@ -114,21 +181,26 @@ function createGoogleStrategy(config: OAuthConfig): OAuth2Strategy {
       clientSecret: config.clientSecret,
       callbackURL: config.callbackUrl,
       scope: config.scope?.split(',') || ['profile', 'email'],
+      state: true,
+      pkce: true,
     },
-    async (accessToken: string, refreshToken: string, params: any, profile: any, done: any) => {
+    async (accessToken: string, refreshToken: string, params: any, _profile: any, done: any) => {
       try {
         // Fetch user profile from Google
         const response = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
           headers: { Authorization: `Bearer ${accessToken}` },
         });
+        if (!response.ok) {
+          return done(new Error(`Google userinfo request failed with HTTP ${response.status}`));
+        }
         const googleProfile = await response.json();
 
         const user: OAuthUser = {
-          id: googleProfile.id,
-          username: googleProfile.email?.split('@')[0],
-          displayName: googleProfile.name,
-          email: googleProfile.email,
-          avatarUrl: googleProfile.picture,
+          id: googleProfile?.id !== undefined && googleProfile?.id !== null ? String(googleProfile.id) : '',
+          username: googleProfile?.email?.split('@')[0],
+          displayName: googleProfile?.name,
+          email: googleProfile?.email,
+          avatarUrl: googleProfile?.picture,
           provider: 'google',
           tokens: {
             accessToken,
@@ -137,7 +209,7 @@ function createGoogleStrategy(config: OAuthConfig): OAuth2Strategy {
           },
           raw: googleProfile,
         };
-        return done(null, user);
+        return finalizeOAuthUser(user, config, done);
       } catch (error) {
         return done(error);
       }
@@ -149,30 +221,38 @@ function createGoogleStrategy(config: OAuthConfig): OAuth2Strategy {
  * Azure AD OAuth Strategy
  */
 function createAzureStrategy(config: OAuthConfig): OAuth2Strategy {
-  const tenantId = process.env.OAUTH_AZURE_TENANT_ID || 'common';
+  const tenantId = process.env.OAUTH_AZURE_TENANT_ID?.trim();
+  if (!tenantId) {
+    throw new Error('OAUTH_AZURE_TENANT_ID is required for Azure provider');
+  }
   
   return new OAuth2Strategy(
     {
-      authorizationURL: `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/authorize`,
-      tokenURL: `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`,
+      authorizationURL: `https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/oauth2/v2.0/authorize`,
+      tokenURL: `https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`,
       clientID: config.clientId,
       clientSecret: config.clientSecret,
       callbackURL: config.callbackUrl,
       scope: config.scope?.split(',') || ['openid', 'profile', 'email'],
+      state: true,
+      pkce: true,
     },
-    async (accessToken: string, refreshToken: string, params: any, profile: any, done: any) => {
+    async (accessToken: string, refreshToken: string, params: any, _profile: any, done: any) => {
       try {
         // Fetch user profile from Microsoft Graph
         const response = await fetch('https://graph.microsoft.com/v1.0/me', {
           headers: { Authorization: `Bearer ${accessToken}` },
         });
+        if (!response.ok) {
+          return done(new Error(`Microsoft Graph userinfo request failed with HTTP ${response.status}`));
+        }
         const azureProfile = await response.json();
 
         const user: OAuthUser = {
-          id: azureProfile.id,
-          username: azureProfile.userPrincipalName?.split('@')[0],
-          displayName: azureProfile.displayName,
-          email: azureProfile.mail || azureProfile.userPrincipalName,
+          id: azureProfile?.id !== undefined && azureProfile?.id !== null ? String(azureProfile.id) : '',
+          username: azureProfile?.userPrincipalName?.split('@')[0],
+          displayName: azureProfile?.displayName,
+          email: azureProfile?.mail || azureProfile?.userPrincipalName,
           provider: 'azure',
           tokens: {
             accessToken,
@@ -181,7 +261,7 @@ function createAzureStrategy(config: OAuthConfig): OAuth2Strategy {
           },
           raw: azureProfile,
         };
-        return done(null, user);
+        return finalizeOAuthUser(user, config, done);
       } catch (error) {
         return done(error);
       }
@@ -193,7 +273,7 @@ function createAzureStrategy(config: OAuthConfig): OAuth2Strategy {
  * Okta OAuth Strategy
  */
 function createOktaStrategy(config: OAuthConfig): OAuth2Strategy {
-  const oktaDomain = process.env.OAUTH_OKTA_DOMAIN;
+  const oktaDomain = process.env.OAUTH_OKTA_DOMAIN?.trim();
   if (!oktaDomain) {
     throw new Error('OAUTH_OKTA_DOMAIN is required for Okta provider');
   }
@@ -206,20 +286,25 @@ function createOktaStrategy(config: OAuthConfig): OAuth2Strategy {
       clientSecret: config.clientSecret,
       callbackURL: config.callbackUrl,
       scope: config.scope?.split(',') || ['openid', 'profile', 'email'],
+      state: true,
+      pkce: true,
     },
-    async (accessToken: string, refreshToken: string, params: any, profile: any, done: any) => {
+    async (accessToken: string, refreshToken: string, params: any, _profile: any, done: any) => {
       try {
         // Fetch user profile from Okta
         const response = await fetch(`https://${oktaDomain}/oauth2/v1/userinfo`, {
           headers: { Authorization: `Bearer ${accessToken}` },
         });
+        if (!response.ok) {
+          return done(new Error(`Okta userinfo request failed with HTTP ${response.status}`));
+        }
         const oktaProfile = await response.json();
 
         const user: OAuthUser = {
-          id: oktaProfile.sub,
-          username: oktaProfile.preferred_username || oktaProfile.email?.split('@')[0],
-          displayName: oktaProfile.name,
-          email: oktaProfile.email,
+          id: oktaProfile?.sub !== undefined && oktaProfile?.sub !== null ? String(oktaProfile.sub) : '',
+          username: oktaProfile?.preferred_username || oktaProfile?.email?.split('@')[0],
+          displayName: oktaProfile?.name,
+          email: oktaProfile?.email,
           provider: 'okta',
           tokens: {
             accessToken,
@@ -228,7 +313,7 @@ function createOktaStrategy(config: OAuthConfig): OAuth2Strategy {
           },
           raw: oktaProfile,
         };
-        return done(null, user);
+        return finalizeOAuthUser(user, config, done);
       } catch (error) {
         return done(error);
       }
@@ -240,7 +325,7 @@ function createOktaStrategy(config: OAuthConfig): OAuth2Strategy {
  * Auth0 OAuth Strategy
  */
 function createAuth0Strategy(config: OAuthConfig): OAuth2Strategy {
-  const auth0Domain = process.env.OAUTH_AUTH0_DOMAIN;
+  const auth0Domain = process.env.OAUTH_AUTH0_DOMAIN?.trim();
   if (!auth0Domain) {
     throw new Error('OAUTH_AUTH0_DOMAIN is required for Auth0 provider');
   }
@@ -253,21 +338,26 @@ function createAuth0Strategy(config: OAuthConfig): OAuth2Strategy {
       clientSecret: config.clientSecret,
       callbackURL: config.callbackUrl,
       scope: config.scope?.split(',') || ['openid', 'profile', 'email'],
+      state: true,
+      pkce: true,
     },
-    async (accessToken: string, refreshToken: string, params: any, profile: any, done: any) => {
+    async (accessToken: string, refreshToken: string, params: any, _profile: any, done: any) => {
       try {
         // Fetch user profile from Auth0
         const response = await fetch(`https://${auth0Domain}/userinfo`, {
           headers: { Authorization: `Bearer ${accessToken}` },
         });
+        if (!response.ok) {
+          return done(new Error(`Auth0 userinfo request failed with HTTP ${response.status}`));
+        }
         const auth0Profile = await response.json();
 
         const user: OAuthUser = {
-          id: auth0Profile.sub,
-          username: auth0Profile.nickname || auth0Profile.email?.split('@')[0],
-          displayName: auth0Profile.name,
-          email: auth0Profile.email,
-          avatarUrl: auth0Profile.picture,
+          id: auth0Profile?.sub !== undefined && auth0Profile?.sub !== null ? String(auth0Profile.sub) : '',
+          username: auth0Profile?.nickname || auth0Profile?.email?.split('@')[0],
+          displayName: auth0Profile?.name,
+          email: auth0Profile?.email,
+          avatarUrl: auth0Profile?.picture,
           provider: 'auth0',
           tokens: {
             accessToken,
@@ -276,7 +366,7 @@ function createAuth0Strategy(config: OAuthConfig): OAuth2Strategy {
           },
           raw: auth0Profile,
         };
-        return done(null, user);
+        return finalizeOAuthUser(user, config, done);
       } catch (error) {
         return done(error);
       }
@@ -300,25 +390,29 @@ function createCustomStrategy(config: OAuthConfig): OAuth2Strategy {
       clientSecret: config.clientSecret,
       callbackURL: config.callbackUrl,
       scope: config.scope?.split(','),
+      state: true,
     },
-    async (accessToken: string, refreshToken: string, params: any, profile: any, done: any) => {
+    async (accessToken: string, refreshToken: string, params: any, _profile: any, done: any) => {
       try {
-        let customProfile: any = {};
-
-        // Fetch user profile if URL is provided
-        if (config.userProfileUrl) {
-          const response = await fetch(config.userProfileUrl, {
-            headers: { Authorization: `Bearer ${accessToken}` },
-          });
-          customProfile = await response.json();
+        if (!config.userProfileUrl) {
+          return done(new Error('Custom OAuth provider requires OAUTH_USER_PROFILE_URL to identify users safely'));
         }
 
+        const response = await fetch(config.userProfileUrl, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (!response.ok) {
+          return done(new Error(`Custom OAuth userinfo request failed with HTTP ${response.status}`));
+        }
+        const customProfile = await response.json();
+        const resolvedId = customProfile?.id ?? customProfile?.sub;
+
         const user: OAuthUser = {
-          id: customProfile.id || customProfile.sub || accessToken.substring(0, 16),
-          username: customProfile.username || customProfile.preferred_username || customProfile.email?.split('@')[0],
-          displayName: customProfile.name || customProfile.displayName,
-          email: customProfile.email,
-          avatarUrl: customProfile.picture || customProfile.avatar,
+          id: resolvedId !== undefined && resolvedId !== null ? String(resolvedId) : '',
+          username: customProfile?.username || customProfile?.preferred_username || customProfile?.email?.split('@')[0],
+          displayName: customProfile?.name || customProfile?.displayName,
+          email: customProfile?.email,
+          avatarUrl: customProfile?.picture || customProfile?.avatar,
           provider: 'custom',
           tokens: {
             accessToken,
@@ -327,7 +421,7 @@ function createCustomStrategy(config: OAuthConfig): OAuth2Strategy {
           },
           raw: customProfile,
         };
-        return done(null, user);
+        return finalizeOAuthUser(user, config, done);
       } catch (error) {
         return done(error);
       }
@@ -391,12 +485,15 @@ async function refreshGoogleToken(refreshToken: string): Promise<any> {
  * Refresh Azure AD access token
  */
 async function refreshAzureToken(refreshToken: string): Promise<any> {
-  const tenantId = process.env.OAUTH_AZURE_TENANT_ID || 'common';
+  const tenantId = process.env.OAUTH_AZURE_TENANT_ID?.trim();
+  if (!tenantId) {
+    throw new Error('OAUTH_AZURE_TENANT_ID is required for Azure token refresh');
+  }
   const clientId = process.env.OAUTH_CLIENT_ID;
   const clientSecret = process.env.OAUTH_CLIENT_SECRET;
 
   const response = await fetch(
-    `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`,
+    `https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },

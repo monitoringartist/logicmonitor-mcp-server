@@ -5,6 +5,8 @@
  * to keep users logged in without requiring re-authentication
  */
 
+import { fingerprintId } from '../../servers/logger.js';
+
 export interface TokenData {
   accessToken: string;
   refreshToken?: string;
@@ -19,6 +21,8 @@ export interface UserSession {
   lastRefresh?: number;
 }
 
+export const MAX_USER_SESSIONS = 10_000;
+
 // Store active sessions with their tokens
 const userSessions = new Map<string, UserSession>();
 
@@ -29,6 +33,13 @@ const refreshTimers = new Map<string, NodeJS.Timeout>();
  * Register a user session with token data
  */
 export function registerSession(sessionId: string, user: any, tokens: TokenData): void {
+  if (!userSessions.has(sessionId) && userSessions.size >= MAX_USER_SESSIONS) {
+    const oldestId = userSessions.keys().next().value;
+    if (oldestId !== undefined) {
+      removeSession(oldestId);
+    }
+  }
+
   userSessions.set(sessionId, {
     user,
     tokens,
@@ -72,7 +83,8 @@ export function removeSession(sessionId: string): void {
     refreshTimers.delete(sessionId);
   }
 
-  // Remove session
+  // Remove session and callback
+  refreshCallbacks.delete(sessionId);
   userSessions.delete(sessionId);
 }
 
@@ -95,6 +107,7 @@ function scheduleTokenRefresh(sessionId: string): void {
   const now = Date.now();
   const expiresAt = session.tokens.expiresAt;
   const refreshBuffer = 5 * 60 * 1000; // 5 minutes before expiry
+  const sessionTag = fingerprintId(sessionId);
 
   // Calculate when to refresh (5 minutes before expiry)
   const refreshAt = expiresAt - refreshBuffer;
@@ -102,22 +115,22 @@ function scheduleTokenRefresh(sessionId: string): void {
 
   // Don't schedule if already expired
   if (delay === 0 && now >= expiresAt) {
-    console.log(`⚠️  Token already expired for session ${sessionId}`);
+    console.log(`⚠️  Token already expired for session ${sessionTag}`);
     return;
   }
 
   // Schedule refresh
   const timer = setTimeout(() => {
-    console.log(`🔄 Refreshing token for session ${sessionId}`);
+    console.log(`🔄 Refreshing token for session ${sessionTag}`);
     refreshSessionToken(sessionId).catch(err => {
-      console.error(`❌ Token refresh failed for session ${sessionId}:`, err.message);
+      console.error(`❌ Token refresh failed for session ${sessionTag}:`, err.message);
     });
   }, delay);
 
   refreshTimers.set(sessionId, timer);
 
   const refreshIn = Math.round(delay / 1000 / 60); // minutes
-  console.log(`⏰ Token refresh scheduled for session ${sessionId} in ${refreshIn} minutes`);
+  console.log(`⏰ Token refresh scheduled for session ${sessionTag} in ${refreshIn} minutes`);
 }
 
 /**
@@ -135,12 +148,14 @@ async function refreshSessionToken(sessionId: string): Promise<void> {
     throw new Error('No refresh callback registered');
   }
 
+  const sessionTag = fingerprintId(sessionId);
+
   try {
     const newTokens = await callback(session.tokens.refreshToken);
     updateSessionTokens(sessionId, newTokens);
-    console.log(`✅ Token refreshed successfully for session ${sessionId}`);
+    console.log(`✅ Token refreshed successfully for session ${sessionTag}`);
   } catch (error) {
-    console.error(`❌ Token refresh failed for session ${sessionId}:`, error);
+    console.error(`❌ Token refresh failed for session ${sessionTag}:`, error);
     // Remove session on refresh failure
     removeSession(sessionId);
     throw error;
